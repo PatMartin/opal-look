@@ -14,13 +14,13 @@ from opal_look.capture import CAPTURE_REGISTRY
 @pytest.fixture(autouse=True)
 def _permit_tmp_sources(client):
     """Predict fixtures live under tmp_path; permit the temp root."""
-    client.put("/api/v1/setting/source_local_roots",
+    client.put("/api/v1/config/setting/source_local_roots",
                json={"value": [tempfile.gettempdir()]},
                headers={"If-Match": "*"})
 
 
 def _put(client, key, value):
-    resp = client.put(f"/api/v1/setting/{key}", json={"value": value},
+    resp = client.put(f"/api/v1/config/setting/{key}", json={"value": value},
                       headers={"If-Match": "*"})
     assert resp.status_code == 200
 

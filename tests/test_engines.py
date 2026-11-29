@@ -70,8 +70,10 @@ def test_patch_engine_config_force_unavailable(client):
     )
     assert resp.status_code == 200
     assert resp.json()["state"] == "unavailable"
-    # MVP runs without AI engines: readiness does not depend on engine state.
-    assert client.get("/api/v1/health/ready").status_code == 200
+    # MVP runs without AI engines: liveness and the engine catalog do not
+    # depend on engine state.
+    assert client.get("/health").status_code == 200
+    assert client.get("/api/v1/engine/").status_code == 200
 
 
 def test_patch_engine_stale_etag(client):

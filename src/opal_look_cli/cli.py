@@ -1,11 +1,10 @@
-"""opal-look: thin REST client mirroring the v0.5.0 contract.
+"""opal-look: thin REST client mirroring the v0.6.0 contract.
 
 Group/verb layout keeps the canonical `opal look [parent] [group]
 <command>` spellings from the retired contract x-opal-cli bindings —
 top-level groups are `engine`, `model`, `predict`, `hardware`, `stream`,
-`profile`, `persona` and `service`; `config` parents `setting` and the
-snapshot verbs `save`/`load`/`validate`. Kernel 0.5.0 directs the
-human-readable health report to `service health`.
+`profile` and `service`; `config` parents `setting` and the snapshot
+verbs `save`/`load`/`validate`.
 All logic lives server-side; this client only issues HTTP calls and
 honestly surfaces streaming/bearer limits. `service` falls back to local
 pidfile control when the API is unreachable — a dead server cannot
@@ -25,10 +24,9 @@ import typer
 from .client import ApiClient, unwrap
 
 app = typer.Typer(
-    help="OPAL Look v0.5.0 REST CLI (thin client; no business logic).",
+    help="OPAL Look v0.6.0 REST CLI (thin client; no business logic).",
     epilog=(
         "Examples:\n"
-        "  opal-look service health\n"
         "  opal-look engine list\n"
         "  opal-look predict image --engine synthetic --model m --source img.jpg\n"
         "  opal-look stream start rtsp://cam.local/live\n"
@@ -438,7 +436,6 @@ app.add_typer(stream, name="stream")
 
 service = typer.Typer(help="service", epilog=(
     "Examples:\n"
-    "  opal-look service health\n"
     "  opal-look service start\n"
     "  opal-look service stop\n"
     "  opal-look service log --lines 20\n"
@@ -490,12 +487,6 @@ def _svc_start(
     pid = sc.spawn_server(append=append, wait_pid=managed,
                           env_extra=env_extra or None)
     typer.echo(f"started opal-look (pid {pid}); output -> {sc.log_path()}")
-
-
-@service.command("health")
-def _svc_health():
-    """Aggregated health report (REST; the live/ready probes stay machine-only)."""
-    _emit(unwrap(_client().get("/api/v1/health/")))
 
 
 @service.command("stop")
@@ -642,93 +633,6 @@ def _profile_activate(profile_id: str):
 
 app.add_typer(profile, name="profile")
 
-# -- persona ----------------------------------------------------------------------
-
-persona = typer.Typer(help="persona", epilog=(
-    "Examples:\n"
-    "  opal-look persona list --enabled\n"
-    "  opal-look persona add --persona-id amy --name Amy --voice-id v1\n"
-    "  opal-look persona update amy --no-enabled\n"
-    "  opal-look persona validate amy"))
-
-
-@persona.command("list")
-def _persona_list(enabled: bool = typer.Option(
-        None, "--enabled/--no-enabled")):
-    q = _query(enabled=enabled) if enabled is not None else ""
-    _emit(unwrap(_client().get("/api/v1/persona/" + q)))
-
-
-@persona.command("add")
-def _persona_add(
-        persona_id: str = typer.Option(..., "--persona-id"),
-        name: str = typer.Option(..., "--name"),
-        description: str = typer.Option(None, "--description"),
-        voice_id: str = typer.Option(None, "--voice-id"),
-        enabled: bool = typer.Option(None, "--enabled/--no-enabled"),
-        if_match: str = typer.Option(None, "--if-match")):
-    body = {"persona_id": persona_id, "name": name,
-            "description": description, "voice_id": voice_id}
-    if enabled is not None:
-        body["enabled"] = enabled
-    body = {k: v for k, v in body.items() if v is not None}
-    if if_match:
-        _emit(unwrap(_client().request(
-            "POST", "/api/v1/persona/", json=body,
-            headers={"If-Match": if_match})))
-    else:
-        _emit(unwrap(_client().mutate("POST", "/api/v1/persona/", json=body)))
-
-
-@persona.command("show")
-def _persona_show(persona_id: str):
-    _emit(unwrap(_client().get(f"/api/v1/persona/{persona_id}")))
-
-
-@persona.command("update")
-def _persona_update(
-        persona_id: str,
-        name: str = typer.Option(None, "--name"),
-        description: str = typer.Option(None, "--description"),
-        voice_id: str = typer.Option(None, "--voice-id"),
-        enabled: bool = typer.Option(None, "--enabled/--no-enabled"),
-        if_match: str = typer.Option(None, "--if-match")):
-    body = {k: v for k, v in {"name": name, "description": description,
-                              "voice_id": voice_id,
-                              "enabled": enabled}.items() if v is not None}
-    if not body:
-        raise SystemExit("no fields supplied")
-    if if_match:
-        _emit(unwrap(_client().request(
-            "PATCH", f"/api/v1/persona/{persona_id}", json=body,
-            headers={"If-Match": if_match})))
-    else:
-        _emit(unwrap(_client().mutate(
-            "PATCH", f"/api/v1/persona/{persona_id}",
-            etag_path=f"/api/v1/persona/{persona_id}", json=body)))
-
-
-@persona.command("remove")
-def _persona_remove(persona_id: str,
-                    if_match: str = typer.Option(None, "--if-match")):
-    if if_match:
-        _emit(unwrap(_client().request(
-            "DELETE", f"/api/v1/persona/{persona_id}",
-            headers={"If-Match": if_match})))
-    else:
-        _emit(unwrap(_client().mutate(
-            "DELETE", f"/api/v1/persona/{persona_id}",
-            etag_path=f"/api/v1/persona/{persona_id}")))
-
-
-@persona.command("validate")
-def _persona_validate(persona_id: str):
-    _emit(unwrap(_client().request(
-        "POST", f"/api/v1/persona/{persona_id}/validate")))
-
-
-app.add_typer(persona, name="persona")
-
 # -- config parent group ----------------------------------------------------------
 
 config = typer.Typer(help="config", epilog=(
@@ -747,23 +651,23 @@ setting = typer.Typer(help="setting", epilog=(
 
 @setting.command("list")
 def _setting_list():
-    _emit(unwrap(_client().get("/api/v1/setting/")))
+    _emit(unwrap(_client().get("/api/v1/config/setting/")))
 
 
 @setting.command("show")
 def _setting_show(key: str):
-    _emit(unwrap(_client().get(f"/api/v1/setting/{key}")))
+    _emit(unwrap(_client().get(f"/api/v1/config/setting/{key}")))
 
 
 @setting.command("set")
 def _setting_set(key: str, value: str):
-    _emit(unwrap(_client().mutate("PUT", f"/api/v1/setting/{key}",
+    _emit(unwrap(_client().mutate("PUT", f"/api/v1/config/setting/{key}",
                                   json={"value": json.loads(value)})))
 
 
 @setting.command("remove")
 def _setting_remove(key: str):
-    _emit(unwrap(_client().mutate("DELETE", f"/api/v1/setting/{key}")))
+    _emit(unwrap(_client().mutate("DELETE", f"/api/v1/config/setting/{key}")))
 
 
 config.add_typer(setting, name="setting")

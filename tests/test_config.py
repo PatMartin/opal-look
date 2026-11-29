@@ -21,17 +21,16 @@ def test_save_response_shape(client):
     assert snap["format_version"] == "1.0.0"
     assert snap["module"] == "opal-look"
     assert snap["created_at"]
-    assert set(snap["resources"]) == {"profiles", "personas", "engines",
-                                      "models"}
+    assert set(snap["resources"]) == {"profiles", "engines", "models"}
     assert resp.headers["etag"].startswith('"')
 
 
 def test_save_managed_does_not_bump_revision(client):
-    etag = client.get("/api/v1/setting/").headers["etag"]
+    etag = client.get("/api/v1/config/setting/").headers["etag"]
     resp = client.post("/api/v1/config/save", json={})
     assert resp.status_code == 200
     assert resp.json()["managed"] is True
-    assert client.get("/api/v1/setting/").headers["etag"] == etag
+    assert client.get("/api/v1/config/setting/").headers["etag"] == etag
 
 
 def test_save_rejects_bad_request(client):
@@ -42,29 +41,26 @@ def test_save_rejects_bad_request(client):
 
 
 def test_load_managed_roundtrip(client):
-    client.put("/api/v1/setting/max_viewers", json={"value": 5},
+    client.put("/api/v1/config/setting/max_viewers", json={"value": 5},
                headers={"If-Match": "*"})
-    client.post("/api/v1/persona/", json={"persona_id": "amy", "name": "Amy"},
-                headers={"If-Match": "*"})
     pid = client.post("/api/v1/profile/", json={"name": "trip"},
                       headers={"If-Match": "*"}).json()["id"]
     client.post("/api/v1/config/save", json={})
 
     # Dirty the live config, then load the managed snapshot.
-    client.put("/api/v1/setting/max_viewers", json={"value": 1},
+    client.put("/api/v1/config/setting/max_viewers", json={"value": 1},
                headers={"If-Match": "*"})
-    client.delete("/api/v1/persona/amy", headers={"If-Match": "*"})
+    client.delete(f"/api/v1/profile/{pid}", headers={"If-Match": "*"})
     resp = client.post("/api/v1/config/load", json={},
                        headers={"If-Match": "*"})
     assert resp.status_code == 200
     body = resp.json()
     assert body["applied"] is True
     assert body["pending_restart_fields"] == []
-    assert client.get("/api/v1/persona/amy").status_code == 200
     assert client.get(f"/api/v1/profile/{pid}").status_code == 200
     # Env mask (.env OPAL_LOOK_MAX_VIEWERS=2) means effective is 2 but the
     # persisted override is restored to 5.
-    got = client.get("/api/v1/setting/max_viewers").json()
+    got = client.get("/api/v1/config/setting/max_viewers").json()
     assert got["configured_value"] == 5
 
 
@@ -96,23 +92,43 @@ def test_load_is_atomic_and_requires_if_match(client):
                        headers={"If-Match": '"stale"'}).status_code == 412
     # Invalid section leaves config untouched.
     bad = {**snap, "resources": {**snap["resources"],
-                                 "personas": [{"name": "No Id"}]}}
+                                 "bogus": [{"name": "No Id"}]}}
     assert client.post("/api/v1/config/load", json={"snapshot": bad},
                        headers={"If-Match": "*"}).status_code == 422
-    assert client.get("/api/v1/persona/").status_code == 200
+    assert client.get("/api/v1/profile/").status_code == 200
+
+
+def test_load_rejects_v0_5_personas_section(client):
+    """v0.6.0 drops `personas` from x-opal-snapshot.resources: a 0.5.0-era
+    snapshot carrying the section is an unknown section -> explicit 422,
+    live config untouched."""
+    snap = _snapshot(client)
+    etag = client.get("/api/v1/config/setting/").headers["etag"]
+    snap["resources"]["personas"] = [
+        {"persona_id": "amy", "name": "Amy", "enabled": True}]
+    resp = client.post("/api/v1/config/load", json={"snapshot": snap},
+                       headers={"If-Match": "*"})
+    assert resp.status_code == 422
+    assert "personas" in resp.text
+    assert client.get("/api/v1/config/setting/").headers["etag"] == etag
+    resp = client.post("/api/v1/config/validate", json={"snapshot": snap})
+    assert resp.status_code == 200
+    assert resp.json()["valid"] is False
+    assert any(i["code"] == "unknown_section"
+               for i in resp.json()["errors"])
 
 
 def test_load_replaces_not_merges(client):
-    client.post("/api/v1/persona/", json={"persona_id": "gone", "name": "G"},
-                headers={"If-Match": "*"})
-    snap = _snapshot(client)  # snapshot WITHOUT the extra persona later?
-    client.post("/api/v1/persona/", json={"persona_id": "extra", "name": "E"},
+    pid = client.post("/api/v1/profile/", json={"name": "gone"},
+                      headers={"If-Match": "*"}).json()["id"]
+    snap = _snapshot(client)  # snapshot WITHOUT the extra profile later?
+    client.post("/api/v1/profile/", json={"name": "extra"},
                 headers={"If-Match": "*"})
     resp = client.post("/api/v1/config/load", json={"snapshot": snap},
                        headers={"If-Match": "*"})
     assert resp.status_code == 200
-    ids = {p["persona_id"] for p in client.get("/api/v1/persona/").json()}
-    assert ids == {"gone"}
+    ids = {p["id"] for p in client.get("/api/v1/profile/").json()}
+    assert ids == {pid}
 
 
 def test_load_executes_no_actions(client):
@@ -142,10 +158,10 @@ def test_validate_candidate_reports_issues(client):
     assert {"invalid_envelope", "unsupported_version",
             "wrong_module"} <= codes
     # Non-mutating: revision unchanged.
-    etag = client.get("/api/v1/setting/").headers["etag"]
+    etag = client.get("/api/v1/config/setting/").headers["etag"]
     client.post("/api/v1/config/validate",
                 json={"snapshot": _snapshot(client)})
-    assert client.get("/api/v1/setting/").headers["etag"] == etag
+    assert client.get("/api/v1/config/setting/").headers["etag"] == etag
 
 
 def test_validate_null_snapshot_422(client):

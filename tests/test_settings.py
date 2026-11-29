@@ -19,11 +19,11 @@ DEFAULTS = {
 
 
 def _etag(client):
-    return client.get("/api/v1/setting/").headers["etag"]
+    return client.get("/api/v1/config/setting/").headers["etag"]
 
 
 def test_get_settings_returns_defaults_and_etag(client):
-    resp = client.get("/api/v1/setting/")
+    resp = client.get("/api/v1/config/setting/")
     assert resp.status_code == 200
     assert resp.json() == DEFAULTS
     etag = resp.headers["etag"]
@@ -32,46 +32,58 @@ def test_get_settings_returns_defaults_and_etag(client):
 
 def test_settings_map_patch_retired(client):
     """v0.1.0 retires the collection PATCH; writes are per-key only."""
-    resp = client.patch("/api/v1/setting/",
+    resp = client.patch("/api/v1/config/setting/",
                         json={"max_concurrent_streams": 2},
                         headers={"If-Match": "*"})
     assert resp.status_code in (404, 405)
 
 
+def test_old_setting_paths_retired(client):
+    """v0.6.0 moves settings under /api/v1/config/; the old root is gone."""
+    for path in ("/api/v1/setting/", "/api/v1/setting/max_viewers"):
+        assert client.get(path).status_code == 404, path
+    resp = client.put("/api/v1/setting/max_viewers",
+                      json={"value": 1}, headers={"If-Match": "*"})
+    assert resp.status_code == 404
+    resp = client.delete("/api/v1/setting/max_viewers",
+                         headers={"If-Match": "*"})
+    assert resp.status_code == 404
+
+
 def test_put_wrong_type_rejected(client):
     resp = client.put(
-        "/api/v1/setting/max_concurrent_streams",
+        "/api/v1/config/setting/max_concurrent_streams",
         json={"value": "4"}, headers={"If-Match": "*"})
     assert resp.status_code == 422
 
 
 def test_put_null_value_rejected(client):
     resp = client.put(
-        "/api/v1/setting/max_concurrent_streams",
+        "/api/v1/config/setting/max_concurrent_streams",
         json={"value": None}, headers={"If-Match": "*"})
     assert resp.status_code == 422
 
 
 def test_put_constraint_violation(client):
     resp = client.put(
-        "/api/v1/setting/max_concurrent_streams",
+        "/api/v1/config/setting/max_concurrent_streams",
         json={"value": 0}, headers={"If-Match": "*"})
     assert resp.status_code == 422
 
 
 def test_put_with_stale_etag(client):
-    client.put("/api/v1/setting/sse_replay_seconds",
+    client.put("/api/v1/config/setting/sse_replay_seconds",
                json={"value": 90}, headers={"If-Match": "*"})
     stale = '"00000000000000000000000000000000"'
     resp = client.put(
-        "/api/v1/setting/sse_replay_seconds",
+        "/api/v1/config/setting/sse_replay_seconds",
         json={"value": 45}, headers={"If-Match": stale})
     assert resp.status_code == 412
     assert resp.json()["error"]["code"] == "precondition_failed"
 
 
 def test_get_single_setting(client):
-    resp = client.get("/api/v1/setting/max_concurrent_streams")
+    resp = client.get("/api/v1/config/setting/max_concurrent_streams")
     assert resp.status_code == 200
     body = resp.json()
     assert body["key"] == "max_concurrent_streams"
@@ -88,14 +100,14 @@ def test_get_single_setting(client):
 
 
 def test_get_unknown_setting_404(client):
-    resp = client.get("/api/v1/setting/no_such_key")
+    resp = client.get("/api/v1/config/setting/no_such_key")
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "not_found"
 
 
 def test_put_single_setting(client):
     resp = client.put(
-        "/api/v1/setting/sse_replay_seconds",
+        "/api/v1/config/setting/sse_replay_seconds",
         json={"value": 90},
         headers={"If-Match": "*"},
     )
@@ -109,12 +121,12 @@ def test_put_single_setting(client):
     assert body["source"] == "persisted"
     assert body["updated_at"]
     assert resp.headers["etag"].startswith('"')
-    assert client.get("/api/v1/setting/").json()["sse_replay_seconds"] == 90
+    assert client.get("/api/v1/config/setting/").json()["sse_replay_seconds"] == 90
 
 
 def test_put_single_setting_invalid_value(client):
     resp = client.put(
-        "/api/v1/setting/sse_replay_seconds",
+        "/api/v1/config/setting/sse_replay_seconds",
         json={"value": "soon"},
         headers={"If-Match": "*"},
     )
@@ -123,42 +135,42 @@ def test_put_single_setting_invalid_value(client):
 
 def test_put_unknown_setting_404(client):
     resp = client.put(
-        "/api/v1/setting/nope", json={"value": 1}, headers={"If-Match": "*"}
+        "/api/v1/config/setting/nope", json={"value": 1}, headers={"If-Match": "*"}
     )
     assert resp.status_code == 404
 
 
 def test_put_requires_if_match(client):
-    resp = client.put("/api/v1/setting/sse_replay_seconds", json={"value": 90})
+    resp = client.put("/api/v1/config/setting/sse_replay_seconds", json={"value": 90})
     assert resp.status_code == 428
 
 
 def test_delete_setting_restores_default(client):
     client.put(
-        "/api/v1/setting/sse_buffer_events",
+        "/api/v1/config/setting/sse_buffer_events",
         json={"value": 64},
         headers={"If-Match": "*"},
     )
-    resp = client.delete("/api/v1/setting/sse_buffer_events", headers={"If-Match": "*"})
+    resp = client.delete("/api/v1/config/setting/sse_buffer_events", headers={"If-Match": "*"})
     assert resp.status_code == 204
     assert resp.headers["etag"].startswith('"')
-    assert client.get("/api/v1/setting/").json()["sse_buffer_events"] == 256
+    assert client.get("/api/v1/config/setting/").json()["sse_buffer_events"] == 256
 
 
 def test_delete_unknown_setting_404(client):
-    resp = client.delete("/api/v1/setting/nope", headers={"If-Match": "*"})
+    resp = client.delete("/api/v1/config/setting/nope", headers={"If-Match": "*"})
     assert resp.status_code == 404
 
 
 def test_delete_requires_if_match(client):
-    resp = client.delete("/api/v1/setting/sse_buffer_events")
+    resp = client.delete("/api/v1/config/setting/sse_buffer_events")
     assert resp.status_code == 428
 
 
 def test_revision_shared_across_endpoints(client):
     """The ETag is the single global logical-config revision."""
-    settings_etag = client.get("/api/v1/setting/").headers["etag"]
-    key_etag = client.get("/api/v1/setting/frame_cache_seconds").headers["etag"]
+    settings_etag = client.get("/api/v1/config/setting/").headers["etag"]
+    key_etag = client.get("/api/v1/config/setting/frame_cache_seconds").headers["etag"]
     assert settings_etag == key_etag
 
 
@@ -168,7 +180,7 @@ def test_stale_override_keys_ignored(client):
     store = client.app.state.store
     store.settings.set("max_concurrent_sessions", 4)
     store.settings.set("result_retention_hours", 168)
-    resp = client.get("/api/v1/setting/")
+    resp = client.get("/api/v1/config/setting/")
     assert resp.status_code == 200
     assert resp.json() == DEFAULTS
 
@@ -193,8 +205,8 @@ def test_env_overlays_setting(tmp_path, monkeypatch, clean_setting_env):
     nothing is written to the store."""
     monkeypatch.setenv("OPAL_LOOK_MAX_CONCURRENT_STREAMS", "9")
     with _new_client(tmp_path) as c:
-        assert c.get("/api/v1/setting/").json()["max_concurrent_streams"] == 9
-        body = c.get("/api/v1/setting/max_concurrent_streams").json()
+        assert c.get("/api/v1/config/setting/").json()["max_concurrent_streams"] == 9
+        body = c.get("/api/v1/config/setting/max_concurrent_streams").json()
         assert body["value"] == 9
         assert body["is_default"] is False
         assert body["source"] == "environment"
@@ -209,7 +221,7 @@ def test_env_invalid_value_skipped(tmp_path, monkeypatch, clean_setting_env):
     monkeypatch.setenv("OPAL_LOOK_MAX_CONCURRENT_STREAMS", "banana")
     monkeypatch.setenv("OPAL_LOOK_SSE_BUFFER_EVENTS", "0")
     with _new_client(tmp_path) as c:
-        body = c.get("/api/v1/setting/").json()
+        body = c.get("/api/v1/config/setting/").json()
         assert body["max_concurrent_streams"] == 4
         assert body["sse_buffer_events"] == 256
 
@@ -219,12 +231,12 @@ def test_env_masks_persisted_override(
     """Environment > persisted: a masked override reports source/environment
     plus a warning, and the persisted value survives as configured_value."""
     with _new_client(tmp_path) as c:
-        assert c.put("/api/v1/setting/max_concurrent_streams",
+        assert c.put("/api/v1/config/setting/max_concurrent_streams",
                      json={"value": 2},
                      headers={"If-Match": "*"}).status_code == 200
         monkeypatch.setenv("OPAL_LOOK_MAX_CONCURRENT_STREAMS", "7")
-        assert c.get("/api/v1/setting/").json()["max_concurrent_streams"] == 7
-        body = c.get("/api/v1/setting/max_concurrent_streams").json()
+        assert c.get("/api/v1/config/setting/").json()["max_concurrent_streams"] == 7
+        body = c.get("/api/v1/config/setting/max_concurrent_streams").json()
         assert body["value"] == 7
         assert body["configured_value"] == 2
         assert body["source"] == "environment"
@@ -233,7 +245,7 @@ def test_env_masks_persisted_override(
         assert any(w["code"] == "masked_by_environment" for w in body["warnings"])
         # Removing the overlay restores the persisted value live.
         monkeypatch.delenv("OPAL_LOOK_MAX_CONCURRENT_STREAMS")
-        assert c.get("/api/v1/setting/").json()["max_concurrent_streams"] == 2
+        assert c.get("/api/v1/config/setting/").json()["max_concurrent_streams"] == 2
 
 
 def test_dotenv_overlay_source(
@@ -246,7 +258,7 @@ def test_dotenv_overlay_source(
     monkeypatch.setenv("OPAL_DOTENV_FILE", str(env_file))
     monkeypatch.setenv("OPAL_LOOK_MAX_VIEWERS", "3")
     with _new_client(tmp_path) as c:
-        body = c.get("/api/v1/setting/max_viewers").json()
+        body = c.get("/api/v1/config/setting/max_viewers").json()
         assert body["value"] == 3
         assert body["source"] == "dotenv"
 
@@ -256,7 +268,7 @@ def test_env_reserved_vars_ignored(tmp_path, monkeypatch, clean_setting_env):
     monkeypatch.setenv("OPAL_LOOK_CRED_CAM", "u:p")
     monkeypatch.setenv("OPAL_LOOK_NOT_A_SETTING", "5")
     with _new_client(tmp_path) as c:
-        assert c.get("/api/v1/setting/").json() == DEFAULTS
+        assert c.get("/api/v1/config/setting/").json() == DEFAULTS
 
 
 def test_env_never_bumps_revision(tmp_path, monkeypatch,

@@ -149,7 +149,8 @@ def test_single_active_invariant(client):
     profiles = {p["id"]: p for p in client.get("/api/v1/profile/").json()}
     assert profiles[a]["is_active"] is False
     assert profiles[b]["is_active"] is True
-    assert client.get("/api/v1/health/").json()["active_profile_id"] == b
+    assert {p["id"] for p in client.get("/api/v1/profile/").json()
+            if p["is_active"]} == {b}
 
 
 def test_delete(client):
@@ -240,4 +241,5 @@ def test_v17_db_upgrades_to_namespaced(tmp_path):
         assert legacy["settings"] == {"threshold": 0.4}
         assert legacy["retention"] == {"hours": 24}
         assert body["created_at"] == "2025-01-01T00:00:00Z"
-        assert c.get("/api/v1/health/").json()["active_profile_id"] == "1"
+        assert {p["id"] for p in c.get("/api/v1/profile/").json()
+                if p["is_active"]} == {"1"}

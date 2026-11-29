@@ -169,7 +169,7 @@ def test_admission_limit_429(client, fake_rtsp):
     # second admission is evaluated (a drained stream frees the slot).
     fake_rtsp.frames_per_open = [None]
     fake_rtsp.frame_delay = 0.01
-    client.put("/api/v1/setting/max_concurrent_streams",
+    client.put("/api/v1/config/setting/max_concurrent_streams",
                json={"value": 1}, headers={"If-Match": "*"})
     sid = client.post("/api/v1/stream/", json={
         "source": "rtsp://cam/a"})

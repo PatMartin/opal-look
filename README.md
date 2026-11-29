@@ -57,7 +57,7 @@ opal serve                       # service on http://127.0.0.1:8002
 Second terminal, same venv:
 
 ```bash
-opal-look service health         # -> "ok"
+opal-look config setting list     # effective settings + ETag
 opal-look model load synthetic-det --engine synthetic
 opal-look predict image --engine synthetic --model synthetic-det --source sample.jpg
 ```
@@ -79,7 +79,7 @@ detector). Stop the service with `opal-look service stop` or Ctrl-C.
 - **`credential_ref`** — names an `OPAL_LOOK_CRED_<REF>` env var holding
   `user:pass`, injected into the RTSP URI at connect time only. Never
   stored, logged, or echoed.
-- **Contract** — `openapi/opal_look_v0.5.0.yaml` is authoritative and
+- **Contract** — `openapi/opal_look_v0.6.0.yaml` is authoritative and
   pinned; `opal-look-audit` verifies conformance offline.
 
 ## Common tasks
@@ -134,10 +134,10 @@ the `opal-look-yolo` service's class list.
 
 #### Inspect and tune the service
 
-**Outcome:** check health, adjust runtime knobs, save a snapshot.
+**Outcome:** inspect the service, adjust runtime knobs, save a snapshot.
 
 ```bash
-opal-look service health                  # service report
+opal-look config setting show max_viewers  # single SettingRead
 opal-look config setting list             # effective settings
 opal-look config save --out snapshot.json # portable config snapshot
 ```
@@ -169,7 +169,7 @@ See `.env.example` for the full set.
 | `OPAL_LOOK_TOKEN` | bearer auth for all `/api/v1` | unset = loopback dev mode |
 | `OPAL_LOOK_CRED_<REF>` | RTSP `user:pass`, named by `credential_ref` | unset |
 | `OPAL_LOOK_ENGINE_YOLO_*` | remote engine wiring (`BASE_URL` registers) | unset |
-| `OPAL_LOOK_<SETTING>` | any `/api/v1/setting/` key, uppercase | seeded at boot, authoritative |
+| `OPAL_LOOK_<SETTING>` | any `/api/v1/config/setting/` key, uppercase | seeded at boot, authoritative |
 
 Precedence: environment variable > `.env` > built-in default. Engine and
 setting seeds are **authoritative** — re-applied every boot, superseding
@@ -204,7 +204,7 @@ config.
 
 - [docs/COOKBOOK.md](docs/COOKBOOK.md) — task recipes (SSE, idempotency,
   config snapshots, MJPEG capture, credentials)
-- [openapi/opal_look_v0.5.0.yaml](openapi/opal_look_v0.5.0.yaml) —
+- [openapi/opal_look_v0.6.0.yaml](openapi/opal_look_v0.6.0.yaml) —
   authoritative REST contract; [specs/](specs/) holds the migration
   ledger and pending amendments (`name`, `credential_ref`)
 - [AGENTS.md](AGENTS.md) — architecture, conventions, coverage status

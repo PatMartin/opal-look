@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OPAL Look — MVP Plus Visual Observation API
-  version: '0.5.0'
+  version: '0.6.0'
   description: |
     Clean-cut replacement contract for OPAL Look. Video-only RTSP streams work
     with no AI engine installed; YOLO, RF-DETR, RT-DETR and D-FINE are optional
@@ -30,6 +30,16 @@ info:
     - Credentials are configured as references; RTSP source URIs are never
       echoed back with userinfo in responses, events, or error details.
       Non-loopback bindings require REST authentication.
+
+    MVP rules: all non-inference stream operations work with zero installed
+    engines (/engine/ returns 200 with []); no engine or model implies
+    unannotated video mode with no implicit engine selection; no raw RTSP
+    credentials appear in responses, logs, SSE, or error details (SSRF and
+    network policy validated, auth required beyond loopback); each source
+    decodes once per stream and fans frames out to consumers; frame queues
+    and stream admission are bounded and stopping releases resources;
+    opal-devices, recording, pipelines, tracking, jobs, event bus, training,
+    and model downloads are out of scope for MVP Plus.
 servers:
 - url: http://127.0.0.1:8082
   description: Illustrative local endpoint; actual bind address and port are configurable.
@@ -44,15 +54,12 @@ tags:
   description: Engine-local compute devices (cpu, gpu, accelerator).
 - name: streams
   description: Ephemeral RTSP video-only or inference sessions with SSE metadata, MJPEG viewing, snapshots and metrics.
-- name: persona
 - name: profiles
   description: 'Reusable namespaced configuration profiles; at most one is locally active.
     Look declares no compartment fields today (`modules.opal-look` is an explicit empty
     schema), but profile records, selection and portability behave suite-wide.'
 - name: config
   description: Save, load, validate, and inspect portable module configuration.
-- name: health
-  description: Service readiness and health information.
 - name: service
   description: Service process lifecycle (start, stop, log tail).
 security:
@@ -825,9 +832,9 @@ paths:
           $ref: './shared/opal_kernel.yaml#/components/responses/NotFound'
         '422':
           $ref: './shared/opal_kernel.yaml#/components/responses/UnprocessableEntity'
-  /api/v1/setting/:
+  /api/v1/config/setting/:
     $ref: './shared/opal_kernel.yaml#/components/pathItems/settings_collection'
-  /api/v1/setting/{key}:
+  /api/v1/config/setting/{key}:
     $ref: './shared/opal_kernel.yaml#/components/pathItems/settings_key'
   /api/v1/config/save:
     $ref: './shared/opal_kernel.yaml#/components/pathItems/config_save'
@@ -841,24 +848,12 @@ paths:
     $ref: './shared/opal_kernel.yaml#/components/pathItems/profile_item'
   /api/v1/profile/{profile_id}/activate:
     $ref: './shared/opal_kernel.yaml#/components/pathItems/profile_activate'
-  /api/v1/health/:
-    $ref: './shared/opal_kernel.yaml#/components/pathItems/health'
-  /api/v1/health/live:
-    $ref: './shared/opal_kernel.yaml#/components/pathItems/health_live'
-  /api/v1/health/ready:
-    $ref: './shared/opal_kernel.yaml#/components/pathItems/health_ready'
   /api/v1/service/start:
     $ref: './shared/opal_kernel.yaml#/components/pathItems/service_start'
   /api/v1/service/stop:
     $ref: './shared/opal_kernel.yaml#/components/pathItems/service_stop'
   /api/v1/service/log:
     $ref: './shared/opal_kernel.yaml#/components/pathItems/service_log'
-  /api/v1/persona/:
-    $ref: './shared/opal_kernel.yaml#/components/pathItems/persona_collection'
-  /api/v1/persona/{persona_id}:
-    $ref: './shared/opal_kernel.yaml#/components/pathItems/persona_item'
-  /api/v1/persona/{persona_id}/validate:
-    $ref: './shared/opal_kernel.yaml#/components/pathItems/persona_validate'
 components:
   securitySchemes:
     BearerAuth:
@@ -1318,24 +1313,6 @@ x-opal-context-standard:
     supports bounded replay via Last-Event-ID; stale replay returns 409. MJPEG
     video and snapshots are live-only with no replay guarantee. After headers
     are sent, failures appear as transport termination or a terminal SSE event.'
-x-opal-mvp-rules:
-  engine_free_core: All non-inference stream operations MUST work with zero installed engines; /engine/ returns 200 with []
-    and service health remains good.
-  video_mode: No engine or model provided implies unannotated video mode. No implicit AI engine selection.
-  source_security: No raw RTSP credentials in responses, logs, SSE or error details. Validate SSRF and network policy; require
-    auth beyond loopback.
-  decoding: Decode a source once per stream and fan frames out to consumers; viewing must not establish a new RTSP connection.
-  bounded_resources: Bound frame queues and stream admission; stopping releases resources; stale replays fail explicitly.
-  scope: No opal-devices, recording, pipelines, tracking, jobs, event bus, training, or model downloads
-    in MVP Plus. Persona support is limited to the shared management surface (catalog CRUD plus
-    validate) and identity/enabled checks; look-specific persona bindings are out of scope.
-x-opal-health-details:
-  version: '1.0'
-  description: >-
-    Module-defined members of OpalHealthReport.details. Look declares no
-    health-specific diagnostics today; `details` may still carry
-    implementation-defined members that consumers must treat as optional.
-  members: {}
 x-opal-snapshot:
   version: '1.0'
   module: opal-look
@@ -1343,7 +1320,6 @@ x-opal-snapshot:
   - '1.0.0'
   resources:
   - profiles
-  - personas
   - engines
   - models
   description: >-
@@ -1352,4 +1328,4 @@ x-opal-snapshot:
     `OpalConfigSnapshot` envelope and the declared `module` identity and resource
     sections; wrong-module, unsupported-version, and unknown-section snapshots are
     rejected. Snapshots carry persistent desired configuration only:
-    profiles, personas, engines, models; never runtime history, sessions, streams, binaries, or secrets.
+    profiles, engines, models; never runtime history, sessions, streams, binaries, or secrets.

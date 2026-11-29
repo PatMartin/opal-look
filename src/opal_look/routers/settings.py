@@ -85,13 +85,13 @@ def _setting_read(store, key: str) -> dict:
     return body
 
 
-@router.get("/api/v1/setting/")
+@router.get("/api/v1/config/setting/")
 def get_api_v1_settings(request: Request, store: StoreDep) -> JSONResponse:
     body = effective_settings(store).model_dump(mode="json")
     return JSONResponse(body, headers={"ETag": store.config_revision()})
 
 
-@router.get("/api/v1/setting/{key}")
+@router.get("/api/v1/config/setting/{key}")
 def get_look_setting(request: Request, store: StoreDep, key: str) -> JSONResponse:
     _check_key_path(key)
     _known_key(key)
@@ -99,7 +99,7 @@ def get_look_setting(request: Request, store: StoreDep, key: str) -> JSONRespons
                         headers={"ETag": store.config_revision()})
 
 
-@router.put("/api/v1/setting/{key}")
+@router.put("/api/v1/config/setting/{key}")
 def put_look_setting(
     request: Request, store: StoreDep, key: str, body: SingleSettingPut
 ) -> JSONResponse:
@@ -119,7 +119,7 @@ def put_look_setting(
     return JSONResponse(_setting_read(store, key), headers={"ETag": revision})
 
 
-@router.delete("/api/v1/setting/{key}", status_code=204)
+@router.delete("/api/v1/config/setting/{key}", status_code=204)
 def delete_look_setting(request: Request, response: Response, store: StoreDep, key: str) -> None:
     _check_key_path(key)
     _known_key(key)

@@ -122,8 +122,8 @@ const SCREENS = {
   async dashboard(el) {
     el.innerHTML = `<h3>Dashboard</h3>`;
     try {
-      const health = await api("GET", "/api/v1/health/");
-      el.innerHTML += `<pre>${esc(JSON.stringify({ health }, null, 2))}</pre>`;
+      const info = await api("GET", "/");
+      el.innerHTML += `<pre>${esc(JSON.stringify({ info }, null, 2))}</pre>`;
     } catch (e) {}
   },
   async streams(el) {
@@ -178,18 +178,10 @@ const SCREENS = {
       `<button onclick="activateProfile()">activate</button>`;
   },
   async settings(el) {
-    el.innerHTML = await _list("Settings", "/api/v1/setting/") +
+    el.innerHTML = await _list("Settings", "/api/v1/config/setting/") +
       `<button onclick="showSetting()">show</button>` +
       `<button onclick="setSetting()">set</button>` +
       `<button onclick="removeSetting()">remove</button>`;
-  },
-  async personas(el) {
-    el.innerHTML = await _list("Personas", "/api/v1/persona/") +
-      `<button onclick="showPersona()">show</button>` +
-      `<button onclick="createPersona()">add</button>` +
-      `<button onclick="updatePersona()">update</button>` +
-      `<button onclick="removePersona()">remove</button>` +
-      `<button onclick="validatePersona()">validate</button>`;
   },
   async config(el) {
     el.innerHTML = `<h3>Config</h3>
@@ -201,9 +193,8 @@ const SCREENS = {
   },
   async ops(el) {
     el.innerHTML = `<h3>Operations</h3>
-      <button onclick="showHealth()">health</button>
-      <button onclick="liveInfo()">live</button>
-      <button onclick="readyInfo()">ready</button>
+      <button onclick="svcInfo()">service info</button>
+      <button onclick="liveInfo()">liveness</button>
       <button onclick="svcStart()">service start</button>
       <button onclick="svcStop()">service stop</button>
       <button onclick="svcLog()">service log</button>
@@ -233,27 +224,6 @@ async function updateEngine() {
   const j = prompt("EnginePatch JSON (enabled/options):");
   if (j) { await mutate("PATCH", `/api/v1/engine/${id}`, JSON.parse(j));
            render("engines"); }
-}
-async function showPersona() {
-  const id = prompt("Persona id:"); if (!id) return;
-  toast(JSON.stringify(await api("GET", `/api/v1/persona/${id}`)));
-}
-async function createPersona() {
-  const j = prompt("PersonaCreate JSON:");
-  if (j) { await mutate("POST", "/api/v1/persona/", JSON.parse(j)); render("personas"); }
-}
-async function updatePersona() {
-  const id = prompt("Persona id:"); if (!id) return;
-  const j = prompt("PersonaUpdate JSON:");
-  if (j) { await mutate("PATCH", `/api/v1/persona/${id}`, JSON.parse(j)); render("personas"); }
-}
-async function removePersona() {
-  const id = prompt("Persona id to remove:"); if (!id) return;
-  await mutate("DELETE", `/api/v1/persona/${id}`); render("personas");
-}
-async function validatePersona() {
-  const id = prompt("Persona id:"); if (!id) return;
-  toast(JSON.stringify(await api("POST", `/api/v1/persona/${id}/validate`)));
 }
 async function loadModel() {
   const id = prompt("Model id:"); if (!id) return;
@@ -390,14 +360,11 @@ async function validateCfg() {
   $("#cfg-out").textContent = JSON.stringify(
     await api("POST", "/api/v1/config/validate", { body }), null, 2);
 }
-async function showHealth() {
-  $("#ops-out").textContent = JSON.stringify(await api("GET", "/api/v1/health/"), null, 2);
+async function svcInfo() {
+  $("#ops-out").textContent = JSON.stringify(await api("GET", "/"), null, 2);
 }
 async function liveInfo() {
-  $("#ops-out").textContent = JSON.stringify(await api("GET", "/api/v1/health/live"), null, 2);
-}
-async function readyInfo() {
-  $("#ops-out").textContent = JSON.stringify(await api("GET", "/api/v1/health/ready"), null, 2);
+  $("#ops-out").textContent = JSON.stringify(await api("GET", "/health"), null, 2);
 }
 async function svcStart() {
   $("#ops-out").textContent = JSON.stringify(await api("POST", "/api/v1/service/start"), null, 2);
@@ -436,22 +403,22 @@ async function removeProfile() {
 }
 async function showSetting() {
   const k = prompt("Setting key:"); if (!k) return;
-  toast(JSON.stringify(await api("GET", `/api/v1/setting/${k}`)));
+  toast(JSON.stringify(await api("GET", `/api/v1/config/setting/${k}`)));
 }
 async function setSetting() {
   const k = prompt("Setting key:"); if (!k) return;
   const v = prompt("Value (JSON):");
-  if (v !== null) { await mutate("PUT", `/api/v1/setting/${k}`, { value: JSON.parse(v) }); render("settings"); }
+  if (v !== null) { await mutate("PUT", `/api/v1/config/setting/${k}`, { value: JSON.parse(v) }); render("settings"); }
 }
 async function removeSetting() {
   const k = prompt("Setting key to remove:"); if (!k) return;
-  await mutate("DELETE", `/api/v1/setting/${k}`); render("settings");
+  await mutate("DELETE", `/api/v1/config/setting/${k}`); render("settings");
 }
 async function svcLog() {
   $("#ops-out").textContent = JSON.stringify(await api("GET", "/api/v1/service/log"), null, 2);
 }
 const GROUPS = ["dashboard", "streams", "predict", "models", "engines",
-                "hardware", "profiles", "personas", "settings", "config", "ops"];
+                "hardware", "profiles", "settings", "config", "ops"];
 GROUPS.forEach(id => {
   const b = document.createElement("button");
   b.textContent = id; b.onclick = () => render(id);
@@ -464,7 +431,7 @@ $("#bearer").addEventListener("change", e => {
 });
 async function healthPill() {
   try {
-    const h = await api("GET", "/api/v1/health/");
+    const h = await api("GET", "/health");
     const p = $("#health");
     p.textContent = h.status === "ok" ? "healthy" : h.status;
     p.className = "pill " + (h.status === "ok" ? "ok" : "err");

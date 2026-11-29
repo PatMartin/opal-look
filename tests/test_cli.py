@@ -18,7 +18,7 @@ def cli(tmp_path, monkeypatch):
 
     app = create_app(data_dir=tmp_path / "data")
     inner = TestClient(app, base_url="http://testserver")
-    inner.put("/api/v1/setting/source_local_roots",
+    inner.put("/api/v1/config/setting/source_local_roots",
               json={"value": [tempfile.gettempdir()]},
               headers={"If-Match": "*"})
     monkeypatch.setitem(cli_mod._state, "inner", inner)
@@ -52,12 +52,6 @@ def test_cli_engine_update(cli):
                              "--body", '{"enabled": false}'])
     assert r.exit_code == 0, r.output
     assert '"enabled": false' in r.output
-
-
-def test_cli_health(cli):
-    r = cli.invoke(cli_app, ["service", "health"])
-    assert r.exit_code == 0
-    assert "synthetic" in r.output
 
 
 def test_cli_setting_show(cli):
@@ -98,11 +92,6 @@ def test_cli_config_managed_roundtrip(cli):
     assert r.exit_code == 0 and '"managed": true' in r.output
     r = cli.invoke(cli_app, ["config", "load"])
     assert r.exit_code == 0 and '"applied": true' in r.output
-
-
-def test_cli_info(cli):
-    r = cli.invoke(cli_app, ["service", "health"])
-    assert r.exit_code == 0 and "opal-look-svc" in r.output
 
 
 def test_cli_service_log_rest(cli, tmp_path, monkeypatch):
@@ -181,6 +170,8 @@ def test_cli_retired_groups_gone(cli):
                  ["data", "job", "list"], ["config", "pipeline", "list"],
                  ["config", "zone", "list"], ["config", "rule", "list"],
                  ["config", "monitor", "list"], ["config", "persona", "list"],
+                 ["persona", "list"], ["persona", "validate", "amy"],
+                 ["service", "health"],
                  ["config", "model", "list"], ["settings", "patch"],
                  ["info", "health"], ["info", "metrics"], ["info", "events"],
                  ["info", "capabilities"], ["output", "fetch", "x"]):
@@ -322,18 +313,3 @@ def test_cli_setting_roundtrip(cli):
     # persisted override cleared; repo .env OPAL_LOOK_MAX_VIEWERS=2 still masks
     assert json.loads(r.output)["has_override"] is False
 
-
-def test_cli_persona_crud(cli):
-    r = cli.invoke(cli_app, ["persona", "add", "--persona-id", "amy",
-                             "--name", "Amy", "--voice-id", "v1"])
-    assert r.exit_code == 0, r.output
-    assert "amy" in cli.invoke(cli_app, ["persona", "list"]).output
-    r = cli.invoke(cli_app, ["persona", "list", "--no-enabled"])
-    assert "amy" not in r.output
-    r = cli.invoke(cli_app, ["persona", "update", "amy", "--no-enabled"])
-    assert r.exit_code == 0, r.output
-    r = cli.invoke(cli_app, ["persona", "validate", "amy"])
-    assert r.exit_code == 0 and '"valid": false' in r.output
-    r = cli.invoke(cli_app, ["persona", "remove", "amy"])
-    assert r.exit_code == 0
-    assert cli.invoke(cli_app, ["persona", "show", "amy"]).exit_code != 0

@@ -1,8 +1,8 @@
 """Portable configuration snapshots (kernel OpalConfigSnapshot).
 
 `config save` captures persistent desired configuration - settings
-overrides plus the declared resources sections (profiles, personas,
-engines, models) - into a closed-envelope snapshot. `config load`
+overrides plus the declared resources sections (profiles, engines,
+models) - into a closed-envelope snapshot. `config load`
 atomically replaces that state under If-Match after validating the
 whole candidate; it executes no actions (no model loads, no restarts).
 The `models` section has no live persistence here (models are
@@ -17,13 +17,12 @@ import json
 from typing import Any
 
 from .errors import ApiError
-from .personas import PERSONA_ID_RE, persona_read
 from .profiles import OWN_COMPARTMENT, profile_read
 from .timeutil import now_iso
 
 MODULE_ID = "opal-look"
 SNAPSHOT_FORMAT = "1.0.0"
-RESOURCE_SECTIONS = frozenset({"profiles", "personas", "engines", "models"})
+RESOURCE_SECTIONS = frozenset({"profiles", "engines", "models"})
 ENVELOPE_FIELDS = frozenset(
     {"format_version", "module", "created_at", "settings", "resources"})
 
@@ -53,7 +52,6 @@ def build_snapshot(store) -> dict[str, Any]:
         "settings": dict(store.settings.overrides()),
         "resources": {
             "profiles": [profile_read(r) for r in store.profiles.list()],
-            "personas": [persona_read(r) for r in store.personas.list()],
             "engines": engines,
             "models": json.loads(store.meta.get(_MODELS_KEY) or "[]"),
         },
@@ -138,7 +136,6 @@ def _validate_resources(store, resources: Any, registry,
                              f"Unknown resources section {section!r}."))
 
     _validate_profiles(resources.get("profiles"), errors)
-    _validate_personas(resources.get("personas"), errors)
     _validate_engines(resources.get("engines"), registry, errors, warnings)
     if resources.get("models") is not None and \
             not isinstance(resources["models"], list):
@@ -192,32 +189,6 @@ def _validate_profiles(profiles: Any, errors: list[dict]) -> None:
     if len(actives) > 1:
         errors.append(_issue("invalid_resource", "resources.profiles",
                              "At most one profile may be marked is_active."))
-
-
-def _validate_personas(personas: Any, errors: list[dict]) -> None:
-    if personas is None:
-        return
-    if not isinstance(personas, list):
-        errors.append(_issue("invalid_resource", "resources.personas",
-                             "personas must be an array."))
-        return
-    for i, p in enumerate(personas):
-        path = f"resources.personas[{i}]"
-        if not isinstance(p, dict):
-            errors.append(_issue("invalid_resource", path,
-                                 "Persona must be an object."))
-            continue
-        pid = p.get("persona_id")
-        if not isinstance(pid, str) or not PERSONA_ID_RE.match(pid):
-            errors.append(_issue("invalid_resource", f"{path}.persona_id",
-                                 "persona_id must match "
-                                 "^[A-Za-z0-9][A-Za-z0-9._-]*$."))
-        if not isinstance(p.get("name"), str) or not p["name"]:
-            errors.append(_issue("invalid_resource", f"{path}.name",
-                                 "name is required."))
-        if "enabled" in p and not isinstance(p["enabled"], bool):
-            errors.append(_issue("invalid_resource", f"{path}.enabled",
-                                 "enabled must be a boolean."))
 
 
 def _validate_engines(engines: Any, registry,
@@ -288,19 +259,6 @@ def apply_snapshot(store, snapshot: dict[str, Any], registry) -> list[str]:
             active = str(pid)
     if active is not None:
         store.profiles.set_active(active)
-
-    store.personas.delete_all()
-    for p in resources.get("personas") or []:
-        store.personas.insert({
-            "persona_id": p["persona_id"],
-            "name": p["name"],
-            "description": p.get("description"),
-            "voice_id": p.get("voice_id"),
-            "enabled": p.get("enabled", True),
-            "origin": p.get("origin") or "local",
-            "created_at": p.get("created_at"),
-            "updated_at": p.get("updated_at"),
-        })
 
     if "models" in resources:
         store.meta.set(_MODELS_KEY, json.dumps(resources["models"]))

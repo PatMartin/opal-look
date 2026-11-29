@@ -17,7 +17,7 @@ def test_unknown_route_returns_opal_error(client):
 
 
 def test_method_not_allowed_returns_opal_error(client):
-    resp = client.post("/api/v1/health/live")
+    resp = client.post("/api/v1/config/setting/")
     assert resp.status_code == 405
     _check_envelope(
         resp.json(),
@@ -35,7 +35,7 @@ def test_error_includes_correlation_headers(client):
 def test_error_details_is_always_an_object(client):
     """ErrorBody.details must be a JSON object; list-shaped diagnostics are
     wrapped as {"errors": [...]} by the envelope."""
-    resp = client.put("/api/v1/setting/max_upload_bytes", json={"value": "notanint"},
+    resp = client.put("/api/v1/config/setting/max_upload_bytes", json={"value": "notanint"},
                       headers={"If-Match": "*"})
     assert resp.status_code == 422
     details = resp.json()["error"]["details"]
@@ -45,7 +45,7 @@ def test_error_details_is_always_an_object(client):
 
 
 def test_validation_error_details_shape(client):
-    resp = client.put("/api/v1/setting/max_upload_bytes", json={"value": -1},
+    resp = client.put("/api/v1/config/setting/max_upload_bytes", json={"value": -1},
                       headers={"If-Match": "*"})
     assert resp.status_code == 422
     details = resp.json()["error"]["details"]

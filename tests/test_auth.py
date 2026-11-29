@@ -20,7 +20,7 @@ def authed(tmp_path):
 
 
 def test_json_endpoint_requires_auth(authed):
-    resp = authed.get("/api/v1/setting/")
+    resp = authed.get("/api/v1/config/setting/")
     assert resp.status_code == 401
     body = resp.json()["error"]
     assert body["code"] == "unauthorized"
@@ -31,23 +31,23 @@ def test_json_endpoint_requires_auth(authed):
 
 
 def test_wrong_and_malformed_credentials(authed):
-    assert authed.get("/api/v1/setting/",
+    assert authed.get("/api/v1/config/setting/",
                       headers={"Authorization": "Bearer wrong"}).status_code == 401
-    assert authed.get("/api/v1/setting/",
+    assert authed.get("/api/v1/config/setting/",
                       headers={"Authorization": "Basic dXNlcjpwYXNz"}).status_code == 401
-    assert authed.get("/api/v1/setting/",
+    assert authed.get("/api/v1/config/setting/",
                       headers={"Authorization": "Bearer"}).status_code == 401
-    assert authed.get("/api/v1/setting/",
+    assert authed.get("/api/v1/config/setting/",
                       headers={"Authorization": "Bearer "}).status_code == 401
     # A wellformed but wrong token is invalid credentials -> 401, not 403.
-    body = authed.get("/api/v1/setting/",
+    body = authed.get("/api/v1/config/setting/",
                       headers={"Authorization": "Bearer wrong"}).json()["error"]
     assert body["code"] == "unauthorized"
 
 
 def test_valid_token_allows_json_mutation(authed):
     resp = authed.put(
-        "/api/v1/setting/max_upload_bytes", json={"value": 9},
+        "/api/v1/config/setting/max_upload_bytes", json={"value": 9},
         headers={**AUTH, "If-Match": "*"},
     )
     assert resp.status_code == 200
@@ -79,7 +79,7 @@ def test_service_surface_outside_api_stays_open(authed):
 
 
 def test_token_never_echoed(authed):
-    resp = authed.get("/api/v1/setting/",
+    resp = authed.get("/api/v1/config/setting/",
                       headers={"Authorization": "Bearer secret-attempt"})
     assert resp.status_code == 401
     assert "secret-attempt" not in resp.text
@@ -91,14 +91,14 @@ def test_exports_and_diagnostics_contain_no_token(authed):
                          json={"destination": "response"})
     assert export.status_code == 200
     assert TOKEN not in export.text
-    health = authed.get("/api/v1/health/", headers=AUTH)
+    health = authed.get("/", headers=AUTH)
     assert health.status_code == 200
     assert TOKEN not in health.text
 
 
 def test_dev_mode_without_token(client):
     """Unconfigured deployments (loopback dev mode) serve without auth."""
-    assert client.get("/api/v1/setting/").status_code == 200
+    assert client.get("/api/v1/config/setting/").status_code == 200
 
 
 def test_empty_token_is_misconfiguration(tmp_path):

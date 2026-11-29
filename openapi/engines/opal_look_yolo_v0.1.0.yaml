@@ -15,12 +15,10 @@ servers:
 security:
 - BearerAuth: []
 tags:
-- name: health
 - name: engines
 - name: models
 - name: hardware
 - name: predict
-- name: persona
 - name: profiles
   description: 'Reusable namespaced configuration profiles; at most one is locally active.
     This adapter declares no compartment fields today (`modules.opal-look-yolo` is an
@@ -30,8 +28,6 @@ tags:
 - name: config
   description: Save, load, validate, and inspect portable module configuration.
 paths:
-  /api/v1/health/:
-    $ref: '../shared/opal_kernel.yaml#/components/pathItems/health'
   /api/v1/engine/:
     get:
       tags:
@@ -558,12 +554,6 @@ paths:
     $ref: '../shared/opal_kernel.yaml#/components/pathItems/service_stop'
   /api/v1/service/log:
     $ref: '../shared/opal_kernel.yaml#/components/pathItems/service_log'
-  /api/v1/persona/:
-    $ref: '../shared/opal_kernel.yaml#/components/pathItems/persona_collection'
-  /api/v1/persona/{persona_id}:
-    $ref: '../shared/opal_kernel.yaml#/components/pathItems/persona_item'
-  /api/v1/persona/{persona_id}/validate:
-    $ref: '../shared/opal_kernel.yaml#/components/pathItems/persona_validate'
 components:
   securitySchemes:
     BearerAuth:
@@ -1102,16 +1092,6 @@ x-opal-profile-namespace:
     defaults; the compartment is an explicit empty closed schema that
     preserves the registered namespace for future fields. See
     docs/PROFILE_MIGRATION.md.
-x-opal-health-details:
-  version: '1.0'
-  description: >-
-    Module-defined members of OpalHealthReport.details. The adapter reports
-    `engine_available`, the diagnostic its retired inline health payload
-    carried, under this member.
-  members:
-    engine_available:
-      type: boolean
-      description: Whether the YOLO engine can currently initialize and infer.
 x-opal-snapshot:
   version: '1.0'
   module: opal-look-yolo
@@ -1119,7 +1099,6 @@ x-opal-snapshot:
   - '1.0.0'
   resources:
   - profiles
-  - personas
   - engines
   - models
   description: >-

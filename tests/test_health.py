@@ -1,3 +1,11 @@
+"""Service-info aliases outside the contract + retired health surface.
+
+v0.6.0 removes the kernel health pathItems: /api/v1/health/, /live and
+/ready are gone (404). The non-contract `GET /` service identity and
+`GET /health` liveness aliases remain for local tooling and the SPA.
+"""
+
+
 def test_service_info(client):
     resp = client.get("/")
     assert resp.status_code == 200
@@ -5,7 +13,7 @@ def test_service_info(client):
     assert body["name"] == "opal-look-svc"
     assert body["version"]
     assert body["api_version"] == "v1"
-    assert body["contract_version"] == "0.5.0"
+    assert body["contract_version"] == "0.6.0"
 
 
 def test_liveness_alias(client):
@@ -15,79 +23,17 @@ def test_liveness_alias(client):
 
 
 def test_info_routes_retired(client):
-    """v0.1.0: /api/v1/info/ + /api/v1/info/ping are retired; the merged
-    health report carries identity, liveness and readiness."""
+    """v0.1.0: /api/v1/info/ + /api/v1/info/ping stay retired."""
     assert client.get("/api/v1/info/").status_code == 404
     assert client.get("/api/v1/info/ping").status_code == 404
 
 
-def test_live_probe(client):
-    resp = client.get("/api/v1/health/live")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["status"] == "ok"
-    assert body["ready"] is True
-
-
-def test_ready_probe_ready_with_storage(client):
-    # Storage alone makes the service ready; engines are optional.
-    resp = client.get("/api/v1/health/ready")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["ready"] is True
-    assert body["status"] == "ok"
-
-
-def test_ready_probe_ready_when_engine_disabled(client):
-    # A disabled engine degrades health but cannot block readiness --
-    # video-only streams need no AI engine.
-    client.patch("/api/v1/engine/synthetic", json={"enabled": False}, headers={"If-Match": "*"})
-    resp = client.get("/api/v1/health/ready")
-    assert resp.status_code == 200
-    assert resp.json()["ready"] is True
-
-
-def test_health_report_shape(client):
-    """Kernel OpalHealthReport: identity + live/ready + details diagnostics."""
-    resp = client.get("/api/v1/health/")
-    assert resp.status_code == 200
-    body = resp.json()
-    for field in ("name", "version", "api_version", "status", "live",
-                  "ready", "details", "checked_at", "uptime_seconds"):
-        assert field in body
-    assert body["name"] == "opal-look-svc"
-    assert body["api_version"] == "v1"
-    assert body["status"] in ("ok", "degraded", "error")
-    assert body["live"] is True
-    assert body["ready"] is True
-    assert body["uptime_seconds"] >= 0
-    assert body["active_profile_id"] is None
-    details = body["details"]
-    engine_ids = [e["engine_id"] for e in details["engines"]]
-    assert "synthetic" in engine_ids
-    assert details["database_ready"] is True
-    assert details["components"]["database"]["state"] == "ok"
-
-
-def test_health_report_degraded_when_engine_unavailable(client):
-    """An enabled-but-unavailable engine reports degraded inside details."""
-    client.app.state.engine_registry._adapters["synthetic"] = _UnavailableAdapter()
-    resp = client.get("/api/v1/health/")
-    body = resp.json()
-    assert body["status"] == "degraded"
-    engines = {e["engine_id"]: e for e in body["details"]["engines"]}
-    assert engines["synthetic"]["state"] == "unavailable"
-
-
-class _UnavailableAdapter:
-    def probe(self, config, enabled):
-        return False, "adapter offline"
-
-    def capabilities(self):
-        return {}
-
-    def metadata(self):
-        return {}
+def test_health_routes_retired(client):
+    """v0.6.0: the kernel health report and live/ready probes are gone;
+    there is no contract health surface."""
+    for path in ("/api/v1/health/", "/api/v1/health/live",
+                 "/api/v1/health/ready"):
+        assert client.get(path).status_code == 404, path
 
 
 def test_spa_served(client):

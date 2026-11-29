@@ -19,7 +19,6 @@ from .repositories import (
     SqliteEngineRepository,
     SqliteMetaRepository,
     SqliteProfileRepository,
-    SqlitePersonaRepository,
     SqliteSettingsRepository,
     new_revision,
 )
@@ -80,7 +79,6 @@ class Store:
         self.settings = SqliteSettingsRepository(self._conn)
         self.engines = SqliteEngineRepository(self._conn)
         self.profiles = SqliteProfileRepository(self._conn)
-        self.personas = SqlitePersonaRepository(self._conn)
 
     def _init_schema(self) -> None:
         self._conn.executescript(
@@ -108,16 +106,6 @@ class Store:
                 active INTEGER NOT NULL DEFAULT 0,
                 shared TEXT NOT NULL DEFAULT '{}',
                 modules TEXT NOT NULL DEFAULT '{}',
-                created_at TEXT,
-                updated_at TEXT
-            );
-            CREATE TABLE IF NOT EXISTS personas (
-                persona_id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                description TEXT,
-                voice_id TEXT,
-                enabled INTEGER NOT NULL DEFAULT 1,
-                origin TEXT NOT NULL DEFAULT 'local',
                 created_at TEXT,
                 updated_at TEXT
             );
@@ -152,7 +140,6 @@ class Store:
             "PRAGMA table_info(profiles)")}
         if "model_id" in pcols or "shared" not in pcols:
             self._migrate_profiles_to_namespaced(pcols)
-        self._migrate_personas_if_needed()
 
     def _migrate_profiles_to_namespaced(self, pcols: set) -> None:
         """Rebuild a v1.7-era profiles table into portable documents.
@@ -207,46 +194,6 @@ class Store:
             )
         self._conn.execute("DROP TABLE profiles")
         self._conn.execute("ALTER TABLE profiles_v2 RENAME TO profiles")
-
-    def _migrate_personas_if_needed(self) -> None:
-        """Rebuild a pre-0.1.0 personas table (different column set) into the
-        current schema, preserving rows; absent or conforming tables are
-        left alone."""
-        cols = {r["name"] for r in self._conn.execute(
-            "PRAGMA table_info(personas)")}
-        if not cols or "origin" in cols:
-            return
-        rows = self._conn.execute("SELECT * FROM personas").fetchall()
-        self._conn.execute("ALTER TABLE personas RENAME TO personas_old")
-        self._conn.execute(
-            """
-            CREATE TABLE personas (
-                persona_id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                description TEXT,
-                voice_id TEXT,
-                enabled INTEGER NOT NULL DEFAULT 1,
-                origin TEXT NOT NULL DEFAULT 'local',
-                created_at TEXT,
-                updated_at TEXT
-            )
-            """
-        )
-        for row in rows:
-            keys = row.keys()
-            def col(name, default=None):
-                return row[name] if name in keys else default
-            now = now_iso()
-            self._conn.execute(
-                "INSERT OR IGNORE INTO personas VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (str(col("persona_id") or col("id")),
-                 col("name") or str(col("persona_id") or col("id")),
-                 col("description"), col("voice_id"),
-                 int(col("enabled", col("active", 1))), "local",
-                 col("created_at") or now,
-                 col("updated_at") or col("created_at") or now),
-            )
-        self._conn.execute("DROP TABLE personas_old")
 
     def ping(self) -> bool:
         try:

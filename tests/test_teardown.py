@@ -275,7 +275,7 @@ def test_concurrent_sse_and_mjpeg_receive_frames(client, rtsp_stub):
 
 def test_viewer_cap_429(client, rtsp_stub):
     rtsp_stub.stream_factory = lambda: _ClosableFrames(count=None, delay=0.05)
-    client.put("/api/v1/setting/max_viewers", json={"value": 1},
+    client.put("/api/v1/config/setting/max_viewers", json={"value": 1},
                headers={"If-Match": "*"})
     sid = _start(client)
     _wait_status(client, sid, {"running"})
@@ -288,7 +288,7 @@ def test_viewer_cap_429(client, rtsp_stub):
 
 def test_snapshot_does_not_consume_viewer_slot(client, rtsp_stub):
     rtsp_stub.stream_factory = lambda: _ClosableFrames(count=None, delay=0.01)
-    client.put("/api/v1/setting/max_viewers", json={"value": 1},
+    client.put("/api/v1/config/setting/max_viewers", json={"value": 1},
                headers={"If-Match": "*"})
     sid = _start(client)
     _wait_status(client, sid, {"running"})

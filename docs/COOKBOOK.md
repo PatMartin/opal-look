@@ -1,11 +1,11 @@
 # OPAL Look Cookbook
 
-Practical, copy/pasteable workflows for OPAL Look **v0.1.0**.
+Practical workflows for OPAL Look's
+[v0.6.0 REST contract](../openapi/opal_look_v0.6.0.yaml).
 
-Every fenced shell block has GitHub's built-in **Copy** button. Run the
-commands from a shell with the OPAL Look environment installed. `opal look …`
-and `opal-look …` are the same REST client; the recipes use `look` as an
-alias.
+Install Look as described in the [README quickstart](../README.md#quickstart).
+The shell examples use Bash. `opal look` and `opal-look` are the same
+REST client; the recipes use `look` as a shortcut.
 
 ## Before You Start
 
@@ -15,31 +15,42 @@ Start the service in one terminal:
 opal serve            # or: python -m opal_look
 ```
 
-In another terminal, set the alias (and `--url` if not on the default):
+In another terminal with the same environment activated, set the service URL
+and define these helpers:
 
 ```bash
 export LOOK=http://127.0.0.1:8002
-alias look='opal-look --url "$LOOK"'
-
-look config setting list
-look engine list
+look() { opal-look --url "$LOOK" "$@"; }
+look_curl() {
+  if [ -n "${OPAL_LOOK_TOKEN:-}" ]; then
+    curl -H "Authorization: Bearer $OPAL_LOOK_TOKEN" "$@"
+  else
+    curl "$@"
+  fi
+}
 ```
 
 The bundled `synthetic` engine produces deterministic, detection-shaped test
 output — useful for exercising workflows, **not** for real-world decisions.
-Real RTSP decode requires PyAV (`pip install av`); without it, stream
-admission answers `503`.
+RTSP decoding uses PyAV, which is installed with Look by default. Without a
+capture backend, stream admission returns `503`.
 
-If the server was started with `OPAL_LOOK_TOKEN`, the CLI sends it
-automatically when the variable is set in your shell too.
+If the server requires `OPAL_LOOK_TOKEN`, set it in the client shell or the
+CLI's `.env`. The `look_curl` helper reads only an exported token. In the
+browser console at `$LOOK/app/`, use the **bearer token** field. Non-loopback
+binds require authentication.
 
 ## Things OPAL Look Can Do On Its Own
 
 ### 1. Check the service end to end
 
 ```bash
+curl -fsS "$LOOK/health"      # public liveness; returns {"status":"ok"}
 look config setting list    # effective settings prove REST + storage
 ```
+
+For service identity, use `curl -fsS "$LOOK/"`. Both endpoints are outside
+`/api/v1`; the browser console is at `$LOOK/app/`.
 
 ### 2. Inventory the inference engine catalog
 
@@ -61,93 +72,121 @@ enabled-but-`unavailable` engine fails inference calls with `503`; the
 
 ### 3. Load a model and run detection on a photo
 
-Models are engine-federated: always `load` before `predict`.
+Models belong to their engines. Load the model before predicting. Local
+image paths are resolved by the **server**, not the CLI, and are denied by
+default. Copy `sample.jpg` into a dedicated image directory on the server
+and replace `/srv/look-images` below with its absolute path (for example
+`D:/look-images` on Windows). The setting replaces the existing list, so
+keep any other roots you still need.
 
 ```bash
+look config setting set source_local_roots '["/srv/look-images"]'
 look model list
 look model load synthetic-det --engine synthetic
-look predict image --engine synthetic --model synthetic-det --source ./sample.jpg
 look predict image --engine synthetic --model synthetic-det \
-  --source ./sample.jpg --confidence 0.5
+  --source /srv/look-images/sample.jpg --confidence 0.5
 ```
 
-### 4. Load a model on a specific device
+An HTTP(S) image URL is also accepted if the destination and its redirects
+pass the service's source policy.
+
+### 4. Select a device for inference
+
+Model loading uses the engine's default placement. Select a device
+advertised by the engine on `predict image` or an inference `stream start`.
 
 ```bash
 look hardware list --engine synthetic
-look model show synthetic-det --engine synthetic
+look hardware show cpu --engine synthetic
+look predict image --engine synthetic --model synthetic-det \
+  --device cpu --source /srv/look-images/sample.jpg
 ```
 
 ### 5. Start a plain video stream
 
-Engine-free: no `engine_id` means video mode. Admission returns `202` with a
-`Location` header; one decode feeds every consumer.
+No `--engine` means video-only mode. Admission returns `202` with a
+`Location` header before the camera connection is ready. Check that the
+stream reaches `running` and starts receiving frames.
+
+Replace the example address with your camera's. Resolved private
+destinations are blocked by default; add the specific camera to
+`source_allowed_hosts` before starting. This sets the entire list, so
+include any existing entries you want to keep. For an authenticated camera,
+add `--credential REF` as shown in recipe 20.
 
 ```bash
-look stream start rtsp://camera.example.invalid:554/stream1
-look stream list
+RTSP_URL=rtsp://192.168.1.220:554/stream1
+look config setting set source_allowed_hosts '["192.168.1.220:554"]'
+look stream start "$RTSP_URL"
+look stream list       # copy the generated stream_id
+look stream show STREAM_ID
+look stream stop STREAM_ID
 ```
 
 ### 6. Name the stream so the URLs are yours
 
-`--name` pins the stream id used in every path and status record. A live
-name conflict → `409`; a stopped/failed name is free to reuse.
+`--name` pins the stream ID used in paths and status records. A live name
+conflict returns `409`; a stopped or failed name is free to reuse. The
+recipes below use `front` for snapshots, events, and metrics.
 
 ```bash
-look stream start rtsp://camera.example.invalid:554/stream1 --name front
+look stream start "$RTSP_URL" --name front
 look stream show front
-curl -s "$LOOK/api/v1/stream/front"            # same record over REST
+look_curl -fsS "$LOOK/api/v1/stream/front"
 ```
 
 ### 7. Watch and record the live feed end to end
 
-Full flow: start a named stream, verify it, watch it live, record it.
+Use the running `front` stream from recipe 6. Look shares one camera
+connection across viewers. Run the live player and recorder in separate
+terminals if you want to use both at once.
 
 ```bash
-# 1. Start the stream under a name you choose:
-look stream start rtsp://192.168.1.220:554/stream1 --name front-hi
-look stream list                # -> stream_id "front-hi", status running
+# Live playback without bearer authentication:
+ffplay -fflags nobuffer -f mpjpeg "$LOOK/api/v1/stream/front/video"
 
-# 2. Watch it live — MJPEG plays in any multipart-aware viewer,
-#    no second camera connection:
-ffplay -fflags nobuffer http://127.0.0.1:8002/api/v1/stream/front-hi/video
-vlc    http://127.0.0.1:8002/api/v1/stream/front-hi/video
-#    (add `-f mpjpeg` before the URL if ffplay's probe stalls)
+# Save the multipart response (use --max-bytes 0 to record until stopped):
+look stream watch-video front --out front.mjpeg --max-bytes 50000000
 
-# 3. Record it — either bounded via the CLI:
-look stream watch-video front-hi --out front-hi.mjpeg --max-bytes 50000000
-
-#    or unbounded with ffmpeg itself (Ctrl-C to stop):
-ffmpeg -fflags nobuffer -i http://127.0.0.1:8002/api/v1/stream/front-hi/video -c:v copy front-hi.mjpeg
-
-# 4. Play the recording back / remux to mp4:
-ffplay -f mpjpeg front-hi.mjpeg
-ffmpeg -f mpjpeg -i front-hi.mjpeg -c:v libx264 front-hi.mp4
-
-# 5. Stop when done:
-look stream stop front-hi
+# Play the recording or convert it to MP4:
+ffplay -f mpjpeg front.mjpeg
+ffmpeg -f mpjpeg -i front.mjpeg -c:v libx264 front.mp4
 ```
 
-The SPA at `http://127.0.0.1:8002/app/` shows the same feed in-browser.
-When `OPAL_LOOK_TOKEN` is set, pass
-`-headers "Authorization: Bearer <token>\r\n"` to ffplay/ffmpeg.
+For bearer-protected playback, use **streams → video** in the browser
+console, or pass an HTTP header to ffplay:
+
+```bash
+ffplay -headers "Authorization: Bearer $OPAL_LOOK_TOKEN"$'\r\n' \
+  -fflags nobuffer -f mpjpeg "$LOOK/api/v1/stream/front/video"
+```
+
+Closing the player or recorder does not stop capture. Run
+`look stream stop front` when no longer needed.
 
 ### 8. Grab a single frame
 
 ```bash
 look stream snapshot front --out front-snap.jpg
-curl -so snap.jpg "$LOOK/api/v1/stream/front/snapshot"
+look_curl -fsS -o snap.jpg "$LOOK/api/v1/stream/front/snapshot"
 ```
+
+Snapshots return the latest JPEG. If the stream is still waiting for its
+first frame, the endpoint returns `404`. The browser console's
+**streams → snapshot** opens the JPEG in a separate tab.
 
 ### 9. Follow stream events over SSE
 
-`frame`, `detection` (inference streams), `status`, and a `terminal` event;
-heartbeats arrive as comments. `Last-Event-ID` replays the bounded buffer.
+Look sends `frame`, `detection` (inference streams), `status`, and
+`terminal` events. Heartbeats arrive as SSE comments. To resume, send the
+last `id:` you received from the same run in `Last-Event-ID`; if it falls
+outside the retained buffer, the endpoint returns `409`.
 
 ```bash
 look stream watch front                       # Ctrl-C to detach
-curl -N "$LOOK/api/v1/stream/front/events"
-curl -N -H 'Last-Event-ID: 42' "$LOOK/api/v1/stream/front/events"
+look_curl -NsS "$LOOK/api/v1/stream/front/events"
+# Replace 42 with the actual last event ID:
+look_curl -NsS -H 'Last-Event-ID: 42' "$LOOK/api/v1/stream/front/events"
 ```
 
 ### 10. Read live performance metrics
@@ -162,65 +201,88 @@ look stream metrics front
 `synthetic` proves the workflow; `yolo` gives real detections. It runs as
 a separate service ([opal-look-yolo](https://github.com/PatMartin/opal-look-yolo),
 typically on `:8086` — see that repo for setup); look
-proxies to it over HTTP. Wiring is one `.env` line + restart:
+proxies to it over HTTP. Add the adapter URL to the server's `.env`:
 
-```bash
-# .env
+```dotenv
 OPAL_LOOK_ENGINE_YOLO_BASE_URL=http://127.0.0.1:8086
-
-look service stop && look service start
-
-look engine list                       # yolo: enabled, state ready
-look model list --engine yolo          # real models from the service
-look model load yolo26n --engine yolo  # smallest/fastest for CPU
 ```
 
-Predictions are a remote round-trip per frame — measured ~250 ms on
-`yolo26n`/CPU, so inference streams run at single-digit fps (expected;
-`stream metrics` shows `inference_latency_ms`). What the model can
-identify: see the `opal-look-yolo` service's class list.
+For a protected engine, also provision `OPAL_LOOK_ENGINE_YOLO_TOKEN` on
+the Look server. Restart Look to register the adapter (`look service start`
+restarts a reachable managed service; for a foreground service, stop and
+rerun `opal serve`), then check the catalog:
+
+```bash
+look engine show yolo
+look model list --engine yolo          # real models from the service
+look model load yolo26n --engine yolo  # or another ID from the catalog
+```
+
+Each inference call makes an HTTP round trip. Actual throughput depends
+on the model, compute device, and network; use `look stream metrics` to
+inspect `inference_latency_ms` and output FPS. See the YOLO service's class
+list for what its model can identify.
 
 ### 12. Run an inference stream with annotated overlays
 
-Requires an enabled+available engine and a loaded model; `annotate` draws
-boxes from each frame's detections.
+Requires an enabled, available engine and a loaded model. `--annotate`
+enables annotated output alongside the original frames. Use one of these
+paths with the allowlisted `RTSP_URL` from recipe 5:
 
 ```bash
-# quick path — bundled test engine:
+# Bundled test engine (synthetic detections):
 look model load synthetic-det --engine synthetic
-look stream start rtsp://camera.example.invalid:554/stream1 \
-  --name front-ai --engine synthetic --model synthetic-det --annotate
+look stream start "$RTSP_URL" \
+  --name front-test --engine synthetic --model synthetic-det --annotate
+```
 
-# real path — remote yolo (recipe 11), credentialed camera (recipe 20):
+```bash
+# Real detections: remote YOLO (recipe 11).
+# Omit --credential front if the camera does not require credentials.
 look model load yolo26n --engine yolo
-look stream start rtsp://camera.example.invalid:554/stream1 \
+look stream start "$RTSP_URL" \
   --name front-ai --credential front \
   --engine yolo --model yolo26n --annotate \
-  --options '{"classes": [0]}'     # persons only
-
-look stream watch front-ai          # `detection` events now flow
-vlc "http://127.0.0.1:8002/api/v1/stream/front-ai/video?annotated=true"
-look stream snapshot front-ai --annotated --out front-boxes.jpg
+  --options '{"classes": [0]}'     # only if class 0 is the desired class
 ```
+
+Use `front-test` instead of `front-ai` below if following the synthetic path.
+`stream watch` stays attached until you interrupt it or the stream ends.
+
+```bash
+look stream watch front-ai
+look stream snapshot front-ai --annotated --out front-boxes.jpg
+look stream watch-video front-ai --annotated --out front-boxes.mjpeg
+```
+
+For live annotated MJPEG, use
+`$LOOK/api/v1/stream/front-ai/video?annotated=true` with the player in recipe 7.
+Omit `annotated=true` for the original feed.
 
 ### 13. Retry-safe admission with Idempotency-Key
 
-Same key + same body replays the original admission instead of starting a
-second stream; a different body under a reused key → `409`.
+Retry with the same key and body to get the original run's `202` response
+while that run is still known to the service. A different body under the
+same unexpired key returns `409`. Keys expire after 24 hours; a restart can
+lose the associated stream, so a matching retry can then start a new run.
+Use a new key for a new intentional admission.
 
 ```bash
-curl -si -X POST "$LOOK/api/v1/stream/" \
-  -H 'Idempotency-Key: admit-front-001' \
+look_curl -sSi -X POST "$LOOK/api/v1/stream/" \
+  -H 'Idempotency-Key: admit-front-retry-001' \
   -H 'Content-Type: application/json' \
-  -d '{"source":"rtsp://camera.example.invalid:554/stream1","name":"front"}'
+  -d '{"source":"rtsp://192.168.1.220:554/stream1","name":"front-retry"}'
 ```
+
+Use your allowlisted camera URI. Add `"credential_ref":"front"` to the
+body if the camera requires it.
 
 ### 14. Stop a stream and free its name
 
 ```bash
 look stream stop front
 look stream stop front      # -> 409, already stopped
-look stream start rtsp://camera.example.invalid:554/stream1 --name front
+look stream start "$RTSP_URL" --name front
 ```
 
 ### 15. Tune global settings
@@ -231,42 +293,60 @@ Mutations send `If-Match` automatically; a stale revision → `412`.
 look config setting list
 look config setting show max_concurrent_streams
 look config setting set max_concurrent_streams 8
-look config setting update --body '{"sse_buffer_events":512}'
+look config setting set sse_buffer_events 512
+look config setting remove sse_buffer_events    # clear the persisted override
 ```
 
-Alternatively, pin settings declaratively in `.env` — any
-`OPAL_LOOK_<SETTING_KEY>` (e.g. `OPAL_LOOK_MAX_CONCURRENT_STREAMS=8`) is
-seeded as an override at startup and is authoritative over API-set values.
-`.env` is loaded per process at every boot, so it also survives managed
-restarts; shell-exported vars do not propagate through a REST `service
-start` (the new process inherits the old server's environment).
+Set one key at a time; values are JSON. For REST mutations, read the current
+`ETag` from `GET /api/v1/config/setting/` and send it as `If-Match`. On
+`412`, re-read the configuration before retrying.
+
+`OPAL_LOOK_<SETTING_KEY>` values, such as
+`OPAL_LOOK_MAX_CONCURRENT_STREAMS=8`, override stored values without
+changing them. Exported server variables take precedence over `.env`, then
+persisted overrides, then defaults. `config setting show` reports `source`,
+`value`, and `configured_value` to help diagnose precedence.
+
+A REST-driven restart inherits the running server's environment, not the
+CLI's. If changing a value already loaded by the current process, stop
+Look and launch it again from a fresh shell with the desired configuration.
 
 ### 16. Record deployment posture with profiles
 
 Profiles are portable namespaced documents (kernel `OpalProfile`): a
-`shared` compartment plus per-module `modules` compartments preserved
-verbatim; exactly one is locally active at a time. Look records which is
-active (the profile list marks `is_active`); foreign compartments
-belong to their owning modules and are read-only here.
+`shared` compartment plus per-module `modules` compartments. Look allows
+at most one locally active profile. Activation changes `is_active`; it
+does not apply settings or start streams. `shared` and `modules.opal-look`
+accept only empty objects today. Foreign compartments can be included on
+create or snapshot import and are preserved, but cannot be patched through
+Look.
 
 ```bash
-look profile add --body '{"name":"night-watch","stream_defaults":{"buffer_policy":"drop-newest"}}'
+look profile add --body '{"id":"night-watch","name":"Night watch"}'
 look profile list
-look profile activate PROFILE_ID
-look profile show PROFILE_ID
+look profile activate night-watch
+look profile show night-watch
 ```
 
 ### 17. Save, validate, and restore configuration
 
-Portable OpalConfigSnapshot documents: `config save --out` captures the
-live config to a file, `config save` replaces the server's managed
-recovery snapshot.
+`config save --out` writes a portable `OpalConfigSnapshot` to a local
+file without modifying the server's managed snapshot. It captures
+persistent configuration, not live streams, environment-only credentials,
+or loaded model state. Validate before importing; inspect `valid`, `errors`,
+and `warnings`.
 
 ```bash
 look config save --out look-config.json
+# If moving between services, change LOOK and use the destination's token.
 look config validate --in look-config.json
+# Apply only after reviewing the validation result:
 look config load --in look-config.json
 ```
+
+A load replaces persistent configuration atomically; it is not a merge and does not
+perform runtime actions such as starting streams or loading models.
+Provision credentials and environment overrides separately on the target.
 
 ### 18. Managed snapshot
 
@@ -277,69 +357,76 @@ look config save        # write/replace the managed snapshot
 look config load        # atomically restore it (If-Match required)
 ```
 
+In the browser console, **config → load managed** restores the managed
+snapshot; **config → load** prompts for the contents of an exported file.
+
 ### 19. Operate the service lifecycle
 
-REST-first, with a pidfile fallback when the API is unreachable.
+Service commands try REST first. If Look cannot be reached, they fall back
+to the **local** pidfile and log. Run lifecycle commands on the service
+host when relying on that fallback.
 
 ```bash
 look service log --lines 20
-look service stop            # managed process exits after responding
-look service start           # respawns (restarts if one is running)
+look service stop            # service schedules shutdown
+# After the old process has stopped:
+look service start           # starts locally; restarts if still reachable
 ```
+
+For an interactive foreground service, use `opal serve` and Ctrl-C instead.
 
 ### 20. Provision RTSP credentials without leaking them
 
-Credentials live in `OPAL_LOOK_CRED_<REF>` env vars holding `user:pass`.
-Name one per stream with `credential_ref` — the credential is injected
-into the locator only at connect time and never stored, logged, or echoed
-(`source_redacted` strips userinfo).
+Put the `user:pass` pair in the **server's environment** or private `.env`
+and restart Look. The service injects the pair when it connects to the
+camera and strips userinfo from `source_redacted`. Use the reference so
+secrets don't end up in command history or copied URLs.
+
+```dotenv
+OPAL_LOOK_CRED_DRIVEWAY=<user>:<password>
+```
 
 ```bash
-# .env (preferred — picked up at service startup)
-OPAL_LOOK_CRED_DRIVEWAY=opallook:secret
-
-look stream start rtsp://camera.example.invalid/stream \
-    --name driveway --credential driveway
+look stream start "$RTSP_URL" --name driveway --credential driveway
 ```
 
 An unprovisioned or malformed (`user:pass` required) ref is rejected at
-admission with 422 — the error names the expected env var. You can also
-embed `user:pass@` in the source URI directly (still redacted in API
-output, but it lands in your shell history).
+admission with `422`. The error names the expected environment variable.
+For the `--credential front` example in recipe 12, use `OPAL_LOOK_CRED_FRONT`.
 
 ### 21. Gate conformance before shipping
 
 ```bash
 opal-look-audit --strict     # or: python -m opal_look.contract_audit --strict
-# RESULT: CONFORMANT when all 45 contract ops are implemented
+# Expect: 36/36 contract operations implemented; RESULT: CONFORMANT
 ```
 
 ## Cross-Module OPAL Workflows
 
-The v0.1.0 contract is deliberately small; sibling modules integrate over
-the stream/predict/config surface:
+**opal-look-yolo** supplies real detections through the remote engine
+configured in recipe 11.
 
-- **opal-look-yolo** is the working example — a remote engine service
-  wired via `OPAL_LOOK_ENGINE_YOLO_BASE_URL` (recipe 11); see that
-  repo's docs for setup.
-- **OPAL Event** can fan `detection` SSE events from `…/events` out to
-  automations — subscribe with `curl -N` or a small SSE client and publish
-  onward.
-- **OPAL Think** can poll `predict` on captured snapshots, or consume stream
-  events for reasoning.
-- **OPAL Listen/Talk** can drive `stream start --name` + `snapshot` for
-  voice-requested live views; Look supplies the JPEG, Talk describes it.
-- **Config portability:** `config save --out`/`config load --in` moves a Look setup
-  between sites; `config validate` checks a snapshot before applying it.
+**OPAL Bus (formerly OPAL Event)** can receive detections through the
+opt-in `stream bridge` command. The target must support the EventInput
+endpoint `POST /api/v1/events/`. Start a real inference stream first,
+then point the CLI at a compatible event service:
 
-The sibling modules have independent contracts — substitute their deployed
-endpoints for the placeholders above. Do not wire synthetic detections to
-physical-world actions.
+```bash
+look stream bridge front-ai --event-url http://127.0.0.1:9000 \
+  --min-confidence 0.6 --classes person --cooldown 10
+```
+
+Replace the example URL and class name for your deployment. The CLI
+retains the `OPAL_EVENT_URL` and `OPAL_EVENT_TOKEN` environment variable
+names. By default, the bridge publishes to `look.detection.front-ai` for
+this stream. It reconnects using bounded SSE replay; do not assume
+exactly-once delivery. Ctrl-C stops the bridge, not the camera stream.
+Do not wire synthetic detections to real-world actions.
 
 ## Operational Notes
 
-- Put `--url "$LOOK"` before the command group (see the `look` alias).
-- `--json` gives machine-readable output for `jq` pipelines.
+- Put global `--url` and `--json` flags before the command group, e.g.
+  `look --json stream list`.
 - `stream watch`/SSE runs until `Ctrl-C`; viewers never stop the stream.
 - Streams are ephemeral: a service restart clears them. `stream start`
   again under the same `--name`.

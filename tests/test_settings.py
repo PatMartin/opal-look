@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from opal_look.app import create_app
+from opal_look.dotenv import prepare
 from opal_look.settings import env_setting_overrides
 
 DEFAULTS = {
@@ -248,15 +249,11 @@ def test_env_masks_persisted_override(
         assert c.get("/api/v1/config/setting/").json()["max_concurrent_streams"] == 2
 
 
-def test_dotenv_overlay_source(
-        tmp_path, monkeypatch, clean_setting_env):
+def test_dotenv_overlay_source(tmp_path, clean_setting_env):
     """A value loaded from the dotenv file reports source=dotenv."""
     env_file = tmp_path / ".env"
     env_file.write_text("OPAL_LOOK_MAX_VIEWERS=3\n", encoding="utf-8")
-    # Simulate prepare(): the file var is recorded and load_dotenv placed
-    # the value into the process environment.
-    monkeypatch.setenv("OPAL_DOTENV_FILE", str(env_file))
-    monkeypatch.setenv("OPAL_LOOK_MAX_VIEWERS", "3")
+    prepare(env_file=env_file)
     with _new_client(tmp_path) as c:
         body = c.get("/api/v1/config/setting/max_viewers").json()
         assert body["value"] == 3

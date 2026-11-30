@@ -211,8 +211,22 @@ config.
 
 ## Contributing
 
-Run the test suite (`.venv/Scripts/pytest`) and the strict contract audit
-(`.venv/Scripts/python -m opal_look.contract_audit --strict`) before
-sending changes — `CONFORMANT` is the gate. Conventions live in
-[AGENTS.md](AGENTS.md). Contract files are pinned: propose changes as
-amendments under `specs/` first rather than editing `openapi/` directly.
+With your virtual environment active, run `python -m pip install -e ".[dev]"`
+and `python -m pytest -q`. To include the Chromium regressions against a local
+service with disposable SQLite storage, install `".[dev,browser]"` instead and
+run `python -m playwright install chromium` (add `--with-deps` on Linux if
+browser system packages are missing). No camera or remote engine is needed.
+To keep local `.env` settings out of a regression run, set `OPAL_NO_DOTENV=1`
+and unset any exported `OPAL_LOOK_*` overrides before testing.
+
+Collect Python line and branch coverage and run the strict contract audit:
+
+```bash
+python -m coverage run --branch --source=opal_look,opal_look_cli -m pytest -q
+python -m coverage report -m
+python -m opal_look.contract_audit --strict
+```
+
+`CONFORMANT` is the audit gate. Conventions live in [AGENTS.md](AGENTS.md).
+Contract files are pinned: propose changes as amendments under `specs/` first
+rather than editing `openapi/` directly.

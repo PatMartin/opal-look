@@ -33,8 +33,8 @@ function _auth() {
   return _bearer ? { "Authorization": `Bearer ${_bearer}` } : {};
 }
 
-async function api(method, path, { body, raw } = {}) {
-  const opts = { method, headers: { ..._auth() } };
+async function api(method, path, { body, raw, cache } = {}) {
+  const opts = { method, cache, headers: { ..._auth() } };
   if (body !== undefined) {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
@@ -56,16 +56,24 @@ async function api(method, path, { body, raw } = {}) {
   }
   return data;
 }
-async function _raise(resp) {
+async function _responseError(resp) {
   let msg = `${resp.status}`;
   try { const d = await resp.json(); if (d.error) msg = `${resp.status} ${d.error.code}: ${d.error.message}`; } catch {}
+  return msg;
+}
+async function _raise(resp) {
+  const msg = await _responseError(resp);
   toast(msg, true); throw new Error(msg);
 }
 
-async function mutate(method, path, body, etagOf) {
-  let etag = '"*"';
-  try { const r = await fetch(etagOf || path, { headers: _auth() });
-        etag = r.headers.get("etag") || etag; } catch {}
+async function mutate(method, path, body) {
+  // The revision is shared across config, including POST-only action URLs.
+  const revision = await api("GET", "/api/v1/config/setting/", { raw: true, cache: "no-store" });
+  const etag = revision.headers.get("etag");
+  if (!etag) {
+    toast("Configuration revision missing; no changes were made.", true);
+    throw new Error("Missing configuration ETag");
+  }
   const resp = await fetch(path, {
     method,
     headers: { "If-Match": etag, "Content-Type": "application/json", ..._auth() },
@@ -332,7 +340,36 @@ async function streamVideo() {
 }
 async function streamSnapshot() {
   const id = _streamPrompt(); if (!id) return;
-  window.open(`/api/v1/stream/${id}/snapshot`, "_blank");
+  const popup = window.open();
+  if (!popup) {
+    toast("Allow pop-ups to open the snapshot.", true);
+    return;
+  }
+  popup.opener = null;
+  let jpeg;
+  try {
+    const response = await fetch(`/api/v1/stream/${encodeURIComponent(id)}/snapshot`, { headers: _auth() });
+    if (!response.ok) throw new Error(await _responseError(response));
+    jpeg = await response.blob();
+  } catch (error) {
+    popup.close();
+    toast(`Could not open the snapshot: ${error.message}`, true);
+    return;
+  }
+  if (popup.closed) return;
+  popup.document.title = "OPAL Look snapshot";
+  const image = popup.document.createElement("img");
+  image.alt = "Stream snapshot";
+  const url = popup.URL.createObjectURL(jpeg);
+  const release = () => popup.URL.revokeObjectURL(url);
+  image.addEventListener("load", release, { once: true });
+  image.addEventListener("error", () => {
+    release();
+    popup.close();
+    toast("Could not display the snapshot image.", true);
+  }, { once: true });
+  image.src = url;
+  popup.document.body.append(image);
 }
 async function streamMetrics() {
   const id = _streamPrompt(); if (!id) return;

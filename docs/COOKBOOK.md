@@ -1,7 +1,7 @@
 # OPAL Look Cookbook
 
 Practical workflows for OPAL Look's
-[v0.6.0 REST contract](../openapi/opal_look_v0.6.0.yaml).
+[v0.7.0 REST contract](../openapi/opal_look_v0.7.0.yaml).
 
 Install Look as described in the [README quickstart](../README.md#quickstart).
 The shell examples use Bash. `opal look` and `opal-look` are the same

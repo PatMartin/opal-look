@@ -1,4 +1,4 @@
-"""opal-look: thin REST client mirroring the v0.6.0 contract.
+"""opal-look: thin REST client mirroring the v0.7.0 contract.
 
 Group/verb layout keeps the canonical `opal look [parent] [group]
 <command>` spellings from the retired contract x-opal-cli bindings —
@@ -24,7 +24,7 @@ import typer
 from .client import ApiClient, unwrap
 
 app = typer.Typer(
-    help="OPAL Look v0.6.0 REST CLI (thin client; no business logic).",
+    help="OPAL Look v0.7.0 REST CLI (thin client; no business logic).",
     epilog=(
         "Examples:\n"
         "  opal-look engine list\n"

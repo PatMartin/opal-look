@@ -330,19 +330,23 @@ look profile show night-watch
 
 ### 17. Save, validate, and restore configuration
 
-`config save --out` writes a portable `OpalConfigSnapshot` to a local
-file without modifying the server's managed snapshot. It captures
-persistent configuration, not live streams, environment-only credentials,
-or loaded model state. Validate before importing; inspect `valid`, `errors`,
-and `warnings`.
+`config save --out` writes a portable `OpalConfigSnapshot` as YAML to a
+local file (atomically) without modifying the server's managed snapshot.
+It captures persistent configuration, not live streams, environment-only
+credentials, or loaded model state. Validate before importing; inspect
+`valid`, `errors`, and `warnings`.
 
 ```bash
-look config save --out look-config.json
+look config save --out look-config.yaml
 # If moving between services, change LOOK and use the destination's token.
-look config validate --in look-config.json
+look config validate --in look-config.yaml   # legacy .json also accepted
 # Apply only after reviewing the validation result:
-look config load --in look-config.json
+look config load --in look-config.yaml
 ```
+
+A deployment can also hand the service a snapshot file at boot:
+`OPAL_LOOK_CONFIG=/etc/opal/look.yaml` applies the file to stored
+configuration at startup whenever its contents change.
 
 A load replaces persistent configuration atomically; it is not a merge and does not
 perform runtime actions such as starting streams or loading models.

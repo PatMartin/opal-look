@@ -188,6 +188,13 @@ independent capture, snapshots, or video delivery.
 - Prefer observable, deterministic degradation to hidden retries or fallback.
 - Keep configuration snapshots portable; omit secrets, live frames, large
   binaries, volatile stream state, and runtime caches.
+- Precedence is CLI args > OS environment > `.env` > stored
+  configuration > defaults; stored configuration is the SQLite-backed
+  settings/profiles/engines/managed-snapshot layer, and YAML is the
+  snapshot file format (`config save --out`, `--in`, `OPAL_LOOK_CONFIG`
+  boot seed). Bootstrap values (host/port/data dir/token/engine wiring)
+  are restart-required; registered setting keys are dynamic read-time
+  values. See docs/CONFIGURATION.md.
 
 ## 9. Compatibility and scope discipline
 

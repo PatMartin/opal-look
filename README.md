@@ -139,7 +139,7 @@ the `opal-look-yolo` service's class list.
 ```bash
 opal-look config setting show max_viewers  # single SettingRead
 opal-look config setting list             # effective settings
-opal-look config save --out snapshot.json # portable config snapshot
+opal-look config save --out snapshot.yaml # portable config snapshot
 ```
 
 **Result:** JSON output (`--json` for raw bodies). Config mutations need
@@ -158,22 +158,36 @@ opal-look config save --out snapshot.json # portable config snapshot
 
 ## Configuration
 
-Configuration is environment-first, via `.env` at the repo root
-(`python-dotenv`, loaded at startup; real env vars win over `.env`).
-See `.env.example` for the full set.
+YAML describes the application; environment variables describe its
+deployment; CLI arguments describe its invocation. The full reference
+lives in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
+Precedence, highest first: explicit CLI args (`opal serve --host/--port/--data-dir`)
+> OS environment > `.env` (optional; real env always wins) > stored
+configuration (SQLite) > defaults.
 
 | Setting | Purpose | Default |
 |---|---|---|
 | `OPAL_LOOK_HOST` / `OPAL_LOOK_PORT` | bind address | `127.0.0.1:8002` |
 | `OPAL_LOOK_DATA_DIR` | SQLite + logs | `./data` |
 | `OPAL_LOOK_TOKEN` | bearer auth for all `/api/v1` | unset = loopback dev mode |
+| `OPAL_LOOK_CONFIG` | YAML/JSON snapshot applied to stored config at boot | unset |
 | `OPAL_LOOK_CRED_<REF>` | RTSP `user:pass`, named by `credential_ref` | unset |
 | `OPAL_LOOK_ENGINE_YOLO_*` | remote engine wiring (`BASE_URL` registers) | unset |
-| `OPAL_LOOK_<SETTING>` | any `/api/v1/config/setting/` key, uppercase | seeded at boot, authoritative |
+| `OPAL_LOOK_<SETTING>` | any `/api/v1/config/setting/` key, uppercase | read-time overlay, authoritative |
 
-Precedence: environment variable > `.env` > built-in default. Engine and
-setting seeds are **authoritative** — re-applied every boot, superseding
-API changes. Non-loopback binds require `OPAL_LOOK_TOKEN`.
+Setting and engine env vars are **authoritative**: they win over
+persisted configuration without being written to it. `OPAL_LOOK_CONFIG`
+points at a `config save --out` snapshot re-applied at boot whenever it
+changes. Non-loopback binds require `OPAL_LOOK_TOKEN`.
+
+Portable configuration snapshots are YAML files:
+
+```bash
+opal-look config save --out look.yaml     # atomic write
+opal-look config validate --in look.yaml  # also accepts legacy .json
+opal-look config load --in look.yaml
+```
 
 ## Troubleshooting
 
@@ -202,6 +216,8 @@ config.
 
 ## Further documentation
 
+- [docs/CONFIGURATION.md](docs/CONFIGURATION.md) — configuration
+  reference: precedence, env vars, YAML snapshots, secrets, embedded use
 - [docs/COOKBOOK.md](docs/COOKBOOK.md) — task recipes (SSE, idempotency,
   config snapshots, MJPEG capture, credentials)
 - [openapi/opal_look_v0.7.0.yaml](openapi/opal_look_v0.7.0.yaml) —

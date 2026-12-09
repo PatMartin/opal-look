@@ -71,6 +71,10 @@ def create_app(
     register_env_adapters(app.state.engine_registry)
     load_capture_plugins()
     ensure_engines(app.state.store, app.state.engine_registry)
+    # OPAL_LOOK_CONFIG=<snapshot.yaml> seeds stored configuration at boot
+    # (idempotent by content hash); env-declared engines re-apply on top.
+    from .snapshot_io import seed_config_file
+    seed_config_file(app.state.store, app.state.engine_registry)
     apply_env_engines(app.state.store)
 
     # Outermost first: access log -> correlation -> bearer gate -> routes.

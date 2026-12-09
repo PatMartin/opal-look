@@ -74,17 +74,41 @@ def test_cli_profile_crud(cli):
 
 
 def test_cli_config_save_load_validate(cli, tmp_path):
-    snap_file = tmp_path / "snap.json"
+    import yaml
+
+    snap_file = tmp_path / "snap.yaml"
     r = cli.invoke(cli_app, ["config", "save", "--out", str(snap_file)])
     assert r.exit_code == 0, r.output
     assert snap_file.exists()
-    snap = json.loads(snap_file.read_text())
+    snap = yaml.safe_load(snap_file.read_text())
     assert snap["format_version"] == "1.0.0"
     assert snap["module"] == "opal-look"
     r = cli.invoke(cli_app, ["config", "validate", "--in", str(snap_file)])
     assert r.exit_code == 0 and '"valid": true' in r.output
     r = cli.invoke(cli_app, ["config", "load", "--in", str(snap_file)])
     assert r.exit_code == 0 and '"applied": true' in r.output
+
+
+def test_cli_config_load_accepts_legacy_json(cli, tmp_path):
+    """Older .json snapshots keep working: the reader accepts both."""
+    snap_file = tmp_path / "snap.yaml"
+    cli.invoke(cli_app, ["config", "save", "--out", str(snap_file)])
+    import yaml
+
+    json_file = tmp_path / "snap.json"
+    json_file.write_text(json.dumps(yaml.safe_load(snap_file.read_text())))
+    r = cli.invoke(cli_app, ["config", "load", "--in", str(json_file)])
+    assert r.exit_code == 0 and '"applied": true' in r.output
+
+
+def test_cli_config_load_missing_and_malformed(cli, tmp_path):
+    r = cli.invoke(cli_app, ["config", "load", "--in",
+                             str(tmp_path / "absent.yaml")])
+    assert r.exit_code != 0
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("{{{{", encoding="utf-8")
+    r = cli.invoke(cli_app, ["config", "validate", "--in", str(bad)])
+    assert r.exit_code != 0 and "malformed" in r.output
 
 
 def test_cli_config_managed_roundtrip(cli):

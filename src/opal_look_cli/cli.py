@@ -639,8 +639,8 @@ config = typer.Typer(help="config", epilog=(
     "Examples:\n"
     "  opal-look config setting list\n"
     "  opal-look config setting set max_viewers 4\n"
-    "  opal-look config save --out snapshot.json\n"
-    "  opal-look config load --in snapshot.json"))
+    "  opal-look config save --out snapshot.yaml\n"
+    "  opal-look config load --in snapshot.yaml"))
 
 setting = typer.Typer(help="setting", epilog=(
     "Examples:\n"
@@ -659,10 +659,18 @@ def _setting_show(key: str):
     _emit(unwrap(_client().get(f"/api/v1/config/setting/{key}")))
 
 
+def _json_arg(raw: str, what: str) -> object:
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"invalid JSON for {what}: {exc}") from exc
+
+
 @setting.command("set")
 def _setting_set(key: str, value: str):
-    _emit(unwrap(_client().mutate("PUT", f"/api/v1/config/setting/{key}",
-                                  json={"value": json.loads(value)})))
+    _emit(unwrap(_client().mutate(
+        "PUT", f"/api/v1/config/setting/{key}",
+        json={"value": _json_arg(value, "setting value")})))
 
 
 @setting.command("remove")
@@ -673,39 +681,48 @@ def _setting_remove(key: str):
 config.add_typer(setting, name="setting")
 
 
+def _read_snapshot_option(file: Path | None) -> dict:
+    """--in FILE: read a YAML (or legacy JSON) snapshot document."""
+    from opal_look.snapshot_io import SnapshotFileError, read_snapshot_file
+
+    if file is None:
+        return {}
+    try:
+        snapshot = read_snapshot_file(file)
+    except SnapshotFileError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    return {"snapshot": snapshot}
+
+
 @config.command("save")
 def _config_save(out: Path = typer.Option(None, "--out")):
-    """Capture a config snapshot. --out FILE writes it to disk (never
+    """Capture a config snapshot. --out FILE writes YAML to disk (never
     touches the managed snapshot); otherwise it replaces the managed one."""
+    from opal_look.snapshot_io import write_snapshot_file
+
     result = unwrap(_client().request(
         "POST", "/api/v1/config/save",
         json={"destination": "response" if out else "managed"}))
     if out:
-        Path(out).write_text(
-            json.dumps(result["snapshot"], indent=2) + "\n",
-            encoding="utf-8")
+        write_snapshot_file(out, result["snapshot"])
         typer.echo(str(out))
     else:
         _emit(result)
 
 
 @config.command("load")
-def _config_load(file: Path = typer.Option(None, "--in", help="Snapshot file; "
-                        "omit to load the managed snapshot.")):
-    body: dict = {}
-    if file:
-        body = {"snapshot": json.loads(Path(file).read_text(encoding="utf-8"))}
-    _emit(unwrap(_client().mutate("POST", "/api/v1/config/load", json=body)))
+def _config_load(file: Path = typer.Option(None, "--in", help="Snapshot file "
+                        "(YAML or JSON); omit to load the managed snapshot.")):
+    _emit(unwrap(_client().mutate(
+        "POST", "/api/v1/config/load", json=_read_snapshot_option(file))))
 
 
 @config.command("validate")
 def _config_validate(file: Path = typer.Option(None, "--in", help="Snapshot "
-                        "file; omit to validate the live configuration.")):
-    body: dict = {}
-    if file:
-        body = {"snapshot": json.loads(Path(file).read_text(encoding="utf-8"))}
-    _emit(unwrap(_client().request("POST", "/api/v1/config/validate",
-                                   json=body)))
+                        "file (YAML or JSON); omit to validate the live "
+                        "configuration.")):
+    _emit(unwrap(_client().request(
+        "POST", "/api/v1/config/validate", json=_read_snapshot_option(file))))
 
 
 app.add_typer(config, name="config")

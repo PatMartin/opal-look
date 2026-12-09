@@ -5,14 +5,17 @@ from __future__ import annotations
 import json
 import logging
 import os
-from typing import Any
+from typing import Annotated, Any, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 
 from .store import Store
 
 
 class ServiceSettings(BaseModel):
+    """The single authoritative settings schema: every registered key, its
+    type, constraints, and default. Strict + closed; derived models share
+    these field definitions so validation exists in exactly one place."""
     model_config = ConfigDict(strict=True, extra="forbid")
 
     frame_cache_seconds: int = Field(default=30, ge=1)
@@ -28,19 +31,23 @@ class ServiceSettings(BaseModel):
     source_allow_private: bool = False
 
 
-class ServiceSettingsPatch(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
+def _optional_patch_fields() -> dict[str, Any]:
+    """Each ServiceSettings field relaxed to optional, same constraints."""
+    fields: dict[str, Any] = {}
+    for name, field in ServiceSettings.model_fields.items():
+        annotation = (
+            Annotated[field.annotation, *field.metadata]
+            if field.metadata else field.annotation
+        )
+        fields[name] = (Optional[annotation], None)
+    return fields
 
-    frame_cache_seconds: int | None = Field(default=None, ge=1)
-    sse_replay_seconds: int | None = Field(default=None, ge=1)
-    sse_buffer_events: int | None = Field(default=None, ge=1)
-    max_concurrent_streams: int | None = Field(default=None, ge=1)
-    max_upload_bytes: int | None = Field(default=None, ge=1)
-    max_image_pixels: int | None = Field(default=None, ge=1)
-    max_viewers: int | None = Field(default=None, ge=1)
-    source_local_roots: list[str] | None = Field(default=None)
-    source_allowed_hosts: list[str] | None = Field(default=None)
-    source_allow_private: bool | None = Field(default=None)
+
+ServiceSettingsPatch = create_model(
+    "ServiceSettingsPatch",
+    __config__=ConfigDict(strict=True, extra="forbid"),
+    **_optional_patch_fields(),
+)
 
 
 class SingleSettingPut(BaseModel):

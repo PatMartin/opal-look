@@ -14,6 +14,7 @@ without mutating anything.
 from __future__ import annotations
 
 import json
+import secrets
 from typing import Any
 
 from .errors import ApiError
@@ -244,7 +245,7 @@ def apply_snapshot(store, snapshot: dict[str, Any], registry) -> list[str]:
     store.profiles.delete_all()
     active = None
     for p in resources.get("profiles") or []:
-        pid = p.get("id") or f"p-{__import__('secrets').token_hex(6)}"
+        pid = p.get("id") or f"p-{secrets.token_hex(6)}"
         store.profiles.insert({
             "profile_id": str(pid),
             "name": p["name"],

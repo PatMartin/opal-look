@@ -7,6 +7,7 @@ as OPAL_LOOK_<SETTING>). TOKEN is read per-request and never stored.
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any
 
@@ -14,6 +15,7 @@ ENV_PREFIX = "OPAL_LOOK_ENGINE_YOLO_"
 ENGINE_ID = "yolo"
 
 _TRUE = {"1", "true", "yes", "on"}
+_log = logging.getLogger(__name__)
 
 
 def _get(key: str) -> str | None:
@@ -47,5 +49,6 @@ def env_config() -> dict[str, Any]:
         try:
             config["timeout_seconds"] = float(raw)
         except ValueError:
-            pass
+            _log.warning("ignoring %sTIMEOUT_SECONDS=%r: not a number",
+                         ENV_PREFIX, raw)
     return config
